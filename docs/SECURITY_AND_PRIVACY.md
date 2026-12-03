@@ -30,6 +30,10 @@ the local network. Do not change these bindings until authentication exists.
 | Connected codebases | Read-only: fixed-argument git commands (`rev-parse`, `status`, `log`) with a timeout and no shell; nothing in the folder is changed (tested). Stores commit messages and changed file names only — never source code or author names. |
 | Claude Code progress (default) | Read locally and read-only from progress files in the connected folder (ADR 0009); no Claude Code configuration is changed and nothing is sent anywhere. Secret files skipped, symlinks not followed, size and depth limited. |
 | Project trackers and projects folder | Trackers are read the same way (ADR 0010). The workspace writes to disk only in **Start a new project** and in previewed browser-extension writes; for new projects it: it creates a new folder inside the projects folder with a tracker and CLAUDE.md, using exclusive create (never overwrites) and refusing non-empty folders. Discovery lists folders only (two levels, no symlinks). |
+| GitHub repository analyzer (ADR 0013) | The **first outbound traffic**, made only when you submit a link: `git` over HTTPS to `github.com` (nothing else is contacted; no token is accepted or stored; public repositories only). Link validated against a strict `https://github.com/<owner>/<repo>` pattern. Shallow clone with fixed arguments and no shell, hooks disabled, `core.symlinks=false`, protocols limited to https, no submodules or LFS, no credential prompts, a minimal environment, time and size limits; into a temporary folder that is always deleted. Nothing from the repository is executed, installed or built. The walk never follows symlinks, skips dependency/build folders and secret-looking files (ADR 0005 filter), reads only manifests and a few documents up to 512 KB, and stores facts only — never source code or author names; README excerpts are privacy-cleaned. Repository text is untrusted: in AI prompts it sits in delimited untrusted-data blocks and can only change the wording of a draft you review. Excerpts leave the machine only if you chose a remote AI service. Switch off with `REPO_ANALYZER_ENABLED=false`. |
+| Repository code map (ADR 0014) | Parsing uses `tree-sitter` with vetted grammar wheels (below). Source is **parsed as bytes, never executed, imported or built**. Bounds: 3,000 files, 512 KB per file, a per-file parse time budget (2 s) and an overall time budget; 5,000 symbols and 15,000 edges kept most-connected first, with truncation recorded. Files are found by the same symlink-safe, secret-filtering walk as the facts report, so secret-looking files and symlinks are never read. Stored: names, kinds, line ranges, parameter lists (≤ 200 characters), decorators, base-class names and the **first line only** of a docstring or leading comment (≤ 200 characters), all passed through the privacy filter (secret redaction and name masking). Never stored: bodies, whole files, further comments, author names. Quiz answers stay on the server until a question is answered; XP and level are computed on the server, so a client cannot forge them. AI explanations receive only names, signatures, first docstring lines and neighbour names (no code) inside untrusted-data blocks and are labelled drafts. A parser or graph failure is recorded as "unavailable" and never fails the analysis. |
+| Local repository source and review (ADR 0015) | A local folder is analysed **in place**: no copy, no clone, no credentials, no temporary folder, nothing written inside it. The path goes through the same validation as registered document folders (ADR 0005, `services/files.validate_root`): resolved real path (symlinks followed only to decide where it really is), `/`, the home folder itself and system areas refused, must be an existing readable directory. Inside the folder the walk never follows symlinks and never opens secret-looking files. The only subprocesses are two fixed read-only git commands (`rev-parse HEAD`, `status --porcelain`; no shell, hooks and file-system monitors off, `--no-optional-locks`, minimal environment, 20 s limit; the status check is skipped when the repository's own git config defines filters, diff drivers or includes, because those could run a program); no author names or commit messages are read. The review **never executes** anything — no tests, linters, builds, installs or repository scripts — and uses no network. **Secret hits are recorded as path, line and type only; the value is never stored, printed or exported, not even masked**; secret-looking files (`.env`, keys, credentials) are listed by name and never opened. Risky-construct and secret matching reads each source/config file once (≤ 512 KB, ≤ 3,000 files, 90 s) and keeps only line numbers and rule ids. Dependency checks are offline; "vulnerability lookup not performed" is stated in every report. **AI is opt-in per run** (`allow_ai`, default false): with it off, no AI call of any kind is made (narrative sections and code-map explanations are marked "AI not allowed for this run"); with it on, prompts carry names, signatures, docstring first-lines, counts and finding titles/paths — never code bodies, README or manifest text — and a remote endpoint's host is named in the create response (a loopback endpoint such as Ollama, or copy-and-paste, needs no extra confirmation). Endpoint locality is decided from the parsed host, so `localhost.evil.com`, `127.0.0.1.evil.com` and `user@host` tricks count as remote. Only the folder's display name appears in lists, documents and filenames; the full path appears only in the single-record detail view. Review documents are marked *Confidential — describes a private repository*, contain no source code or secret values, label AI-drafted text, pass the privacy filter and are generated on demand and not stored. |
+| Repository analyzer hardening (security review remediation) | **Request guard** (now app-wide, see "Request guard (whole API)" below; it began on the analyzer routes). **Private-key pattern** is bounded (8 KB span, cannot cross another `BEGIN` line), line numbers come from an offset table, matches are capped (`SCAN_MAX_SECRET_HITS`) and each file has a secret-pattern time budget, so a file of thousands of `BEGIN` lines no longer freezes the API. **Redaction** now also covers Stripe live keys, JWTs, GitLab/npm/GitHub fine-grained tokens, AWS `ASIA` ids, credentials in URLs, Azure storage keys/signatures and short `password = x` style assignments; **default argument values are removed from stored signatures**; the AI consent notice says redaction is **best-effort**. **Prompts**: repository-derived labels are stripped of control characters, `===` and length-capped in every prompt builder, so a hostile path cannot close an untrusted-data block. **`git status`** is skipped (flag left `null`) when `.git/config` cannot be read, is a link, exceeds 64 KB or defines filters/diff drivers/includes/fsmonitor, or when `.gitattributes` / `.git/info/attributes` mention `filter=`. **Path rules**: folder comparisons are by device and inode, so case variants (`/users`, `/VOLUMES`) cannot dodge them on a case-insensitive disk (this also fixes document folders); the analyzer additionally refuses sensitive home folders (`.ssh`, `.aws`, `.gnupg`, `.kube`, `.config`, `.docker`, `.azure`, `.gcloud`, `.password-store`, `.npm`, `.m2`, `.gradle`, `.cargo`, `.terraform.d`, `.oci`, `Library`), other users' home areas, and `/Volumes`, `/home`, `/root` themselves, with **one generic message** for missing, unreadable and refused paths (no path echo, no oracle); document folders keep the ADR 0005 rules. **Clone**: runs in its own process group and the whole group is killed on timeout or size breach; slow connections abort (`http.lowSpeedLimit/Time`). **Orphan sweep** at start-up removes `repo-*` work folders older than the stale threshold (never following links). **Stale runs** are judged from the last status change (`heartbeat_at`, `REPO_ANALYZER_STALE_MINUTES`, default 20); the worker thread never raises, even if its row was deleted. **Bounds**: manifest strings 200 characters, script and entry-point lists 20, stored facts 400 KB, visited ids 600 characters. **Reads** of repository files open with `O_NOFOLLOW` and check `S_ISREG` on the open descriptor (a link swapped in after the walk is not read). **Documents**: control characters are removed so Word/PowerPoint never fail on hostile text; `<`, `>`, `[`, `]`, backticks, leading Markdown markers and URL schemes in repository-derived strings are defused. **AI errors** stored in sections have URL credentials and secret-like values removed and are truncated. |
 | Browser extension (ADR 0011) | Runs only on the four AI tools' sites and talks only to localhost with the workspace token. Stores only what you keep (privacy-cleaned). File writes are off by default, previewed, confined to the connected folder, never touch secrets, `.git` or dependency folders, refuse files changed since the preview, and are atomic and logged. Check organisational policy before installing. |
 | Claude Code tools (optional) | Off unless the user registers them and their organisation allows it. Task data to Claude (`/api/claude/context`) is disabled by default and privacy-cleaned when enabled. Hook and MCP endpoints require a private workspace token; summaries are secret-redacted and name-masked before storage; subagent events ignored; Claude's session transcripts are never read. Every task change from Claude or git is a suggestion awaiting approval. |
 | Named individuals | Administration → Privacy lists names to replace with roles in Claude reports, commit messages, AI prompts and exports. Seeded project data uses roles, not names. |
@@ -49,6 +53,47 @@ the local network. Do not change these bindings until authentication exists.
 - Claude Code capture is local by default (progress files); direct tools are opt-in, transcripts
   are never read, and secrets, tokens and names are filtered.
 
+## Supply chain: code-map parser dependencies (ADR 0014)
+
+Vetted on PyPI on 3 December 2026 (licence, source repository, release date, `cp313` wheels for
+macOS arm64 and Linux x86-64/aarch64). Versions are pinned exactly in `backend/pyproject.toml` and
+`backend/uv.lock` (which records file hashes). Each pinned release is at least 14 days old. PyPI's
+public metadata does not list maintainer names, so the source organisation is the evidence; none of
+these packages has runtime dependencies. If a grammar fails to load, that language degrades to
+file-level analysis; no unreviewed package is substituted.
+
+| Package | Pinned | Licence | Released | Source repository |
+|---|---|---|---|---|
+| `tree-sitter` | 0.26.1 | MIT | 9 Nov 2026 (24 days; 0.27.0 from 23 Nov 2026 was too new) | github.com/tree-sitter/py-tree-sitter |
+| `tree-sitter-python` | 0.25.0 | MIT | 11 Sep 2025 | github.com/tree-sitter/tree-sitter-python |
+| `tree-sitter-javascript` | 0.25.0 | MIT | 1 Sep 2025 | github.com/tree-sitter/tree-sitter-javascript |
+| `tree-sitter-typescript` | 0.23.2 | MIT | 11 Nov 2024 | github.com/tree-sitter/tree-sitter-typescript |
+| `tree-sitter-go` | 0.25.0 | MIT | 29 Aug 2025 | github.com/tree-sitter/tree-sitter-go |
+| `tree-sitter-java` | 0.23.5 | MIT | 21 Dec 2024 | github.com/tree-sitter/tree-sitter-java |
+
+## Supply chain: code-map explorer frontend dependency (ADR 0014)
+
+Vetted on npm on 3 December 2026 (licence, release date, dependency tree, React 19 peer range). The
+version is pinned exactly in `frontend/package.json` (no `^` or `~`) and recorded in
+`frontend/package-lock.json` (which stores integrity hashes). The pinned release is at least 14 days
+old: 12.12.1 is 31 days old, while the newest 13.0.3 (23 Nov 2026) and the whole new 13.x major were
+judged too fresh. It is loaded on demand only on the code map canvas, never on the report page. No
+other frontend dependency was added; the layout, search, quiz and XP display are written in the
+project's own tested helpers.
+
+| Package | Pinned | Licence | Released | Runtime dependencies | Peers | Source |
+|---|---|---|---|---|---|---|
+| `@xyflow/react` | 12.12.1 | MIT | 2 Nov 2026 | `@xyflow/system` 0.0.84 (MIT; pulls `d3-drag`, `d3-zoom`, `d3-selection`, `d3-interpolate` and their `@types`), `zustand` ^4.4 (resolved 4.5.7), `classcat` ^5.0.3 | `react`, `react-dom` >=17 (the app uses 19.3.0), `@types/react`, `@types/react-dom` | github.com/xyflow/xyflow |
+
+Rendering rules for the explorer: repository-derived text (names, signatures, documentation lines,
+explanations, AI drafts) is rendered as plain text through React, never as HTML or Markdown, and is
+never used as a link target. `npm audit --omit=dev` reports five findings (cross-spawn and minimatch,
+reached through `shadcn`/`ts-morph`); none is in `@xyflow/react` or its tree, and they predate this
+change.
+
+These are native (C) extensions: containment relies on the size cap, the per-file time budget and
+the single background worker. Re-check release age, advisories and licences before upgrading.
+
 ## Known gaps
 
 - No authentication or authorisation (by design for the single-user MVP).
@@ -58,3 +103,43 @@ the local network. Do not change these bindings until authentication exists.
   periodically; add to CI in Phase 10.
 - Database credentials in the example files are development defaults; change them if the
   database is reachable by anything other than your machine.
+
+## Repository analyzer: residual risks (after the security review remediation)
+
+- **CSRF and DNS-rebinding exposure: closed for web pages, not for other local programs.** The request guard is now app-wide (section below). The honest limits are listed there.
+- **Locality of the AI endpoint is a name check.** `is_loopback_host` judges the configured address; a DNS name that resolves to a remote address after the check, or a rebinding resolver, is not detected. Treat a non-literal host as remote when in doubt.
+- **Redaction is best-effort.** Pattern-based redaction cannot catch every secret (unusual formats, secrets split over lines, secrets in prose). Only names, signatures (without default values) and first docstring lines are sent; the notice shown to the user says so.
+- **Origin check.** An `Origin` is accepted only if it is listed in `CORS_ORIGINS` (default `http://localhost:3010` and `http://127.0.0.1:3010`). Any other address you open the app at must be added there.
+- **Container binding (L9).** `backend/Dockerfile` binds `0.0.0.0` inside the container; `docker-compose.yml` publishes it on `127.0.0.1` only, which is what keeps it off the network. Running the image with `-p 8010:8010` instead of the compose file would expose it.
+- **Hard-coded personal path (L8).** `docker-compose.projects.yml` (an existing file of the owner, not changed here) contains a personal folder default; review before sharing the repository.
+- **A regular expression cannot be interrupted.** The secret patterns are linear-time and bounded (tested on adversarial input), and the per-file time budget is checked between patterns, but a single pattern run is not pre-emptible.
+- **`git status` is still a subprocess.** It runs only when the repository's own configuration and attributes cannot cause a program to be run; any doubt leaves `uncommitted_changes` as `null`.
+
+## Request guard (whole API)
+
+Decision of 3 December (owner): the localhost request protections that began on the repository analyzer routes now apply to **every HTTP request** the API serves (all `/api` routes including `/api/health`, and `/docs`). It is one pure-ASGI middleware, `RequestGuardMiddleware` in `backend/app/api/request_guard.py`, added once in `app/main.py` (inside CORS, so refusals to an allowed web origin still carry CORS headers). It is not opt-in per router: a route added tomorrow is covered automatically, and `backend/tests/test_request_guard_app_wide.py` discovers every route from the OpenAPI schema and fails if one is not guarded.
+
+| Rule | Applies to | Refusal |
+| --- | --- | --- |
+| **Host** must be `localhost`, `127.0.0.1`, `[::1]` (any port) or a name in `ALLOWED_HOSTS` (default adds `host.docker.internal`; the compose file adds `api`). Exactly one `Host` header. **No exemptions**: this defeats DNS rebinding. | every request | `403 host_not_allowed` |
+| **Origin**, when present, must be in `CORS_ORIGINS` (defaults `http://localhost:3010` and `http://127.0.0.1:3010`). No `Origin` header (curl, the MCP server, Claude hooks) is allowed: browsers always send it on cross-site POSTs. | `POST`/`PUT`/`PATCH`/`DELETE`; the `/api/repo-analyses` routes check every method (unchanged) | `403 origin_not_allowed` |
+| **Content-Type** must be `application/json` (parameters such as `charset` allowed) when the request has a body. | `POST`/`PUT`/`PATCH`/`DELETE` | `415 unsupported_media_type` |
+
+### Exemptions (the complete list)
+
+| Exemption | Routes | Why | What still applies |
+| --- | --- | --- | --- |
+| Extension origin | `POST /api/clips`, `POST /api/projects/{id}/files/preview`, `POST /api/projects/{id}/files/write` | The "Keep to DGS" browser extension (ADR 0011) sends `Origin: chrome-extension://<id>` or `moz-extension://<id>`, which cannot be in `CORS_ORIGINS` (the id differs per install). | A non-empty `X-Workspace-Token` header must be present or the guard refuses `403`; the route's own check (`require_token`, 401 `invalid_token`) stays authoritative. Foreign web origins stay refused even with a token. Host and JSON rules unchanged. On every other route an extension origin is refused. |
+| Multipart body | `POST /api/voice/notes` | Audio upload uses `multipart/form-data` (file plus form fields). | Only `multipart/form-data` is permitted there; `text/plain` and form-urlencoded still get `415`. Host and Origin rules unchanged. |
+| Any content type | `POST /api/claude/events` | The Claude Code hook posts with `curl --data-binary`. The command we generate sends `Content-Type: application/json` (verified in `GET /api/claude/setup`), but copies installed earlier in users' settings files do not update, and curl defaults to form-urlencoded without the header. | A non-empty `X-Workspace-Token` must be sent (otherwise `415`) and the route validates it (`401`). A foreign `Origin` is still refused and Host is still checked. |
+
+### Settings
+
+`ALLOWED_HOSTS` and `CORS_ORIGINS` (`backend/.env`, `docker-compose.yml`). Add an exact name rather than weakening the check, for example if the web container reaches the API under another name.
+
+### Honest limits
+
+- There is **no sign-in**. The guard protects against **web pages**. Any program on this computer can still call the API (it can send any `Host`, no `Origin` and JSON), and a browser extension holding host permission for the API can too (extensions are not bound by CORS). Mutating routes other than the extension and hook routes need no token.
+- `Origin` is checked only when the browser sends one. Non-browser clients are not constrained by it, by design.
+- Verified by automated tests with a simulated client; **not** verified against a real Claude Code hook run or the real browser extension in this change.
+- Run the app at `http://localhost:3010` or `http://127.0.0.1:3010`; any other address must be added to `CORS_ORIGINS`.

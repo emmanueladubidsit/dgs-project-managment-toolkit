@@ -1,0 +1,241 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError, api } from "@/lib/api";
+import type { RepoAnalysis, RepoReview, ReviewFinding } from "@/lib/types";
+import { renderWithProviders } from "@/test/utils";
+import { ReviewDownloads, ReviewTab } from "./repo-review";
+
+vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: vi.fn() }));
+const apiMock = vi.mocked(api);
+
+const HOSTILE = '<img src=x onerror=alert(1)>';
+const LONG = `${"deeply/".repeat(80)}file.py`;
+const finding = (o: Partial<ReviewFinding>): ReviewFinding => ({
+  id: "F-001", rule_id: "arch.cycle", category: "architecture", severity: "high", title: "Import cycle",
+  explanation: "Modules import each other.", recommendation: "Break the cycle.", confidence: "confirmed",
+  evidence: [{ path: "src/a.py", line: 3 }], occurrences: 1, ...o,
+});
+const review = (o: Partial<RepoReview> = {}): RepoReview => ({
+  version: 1, generated_at: "2026-12-03T09:00:00Z",
+  summary: { total: 3, by_severity: { critical: 1, high: 1, medium: 0, low: 1 }, by_category: { architecture: 1, quality: 1, security: 1, operations: 0 } },
+  findings: [
+    finding({ id: "F-001", severity: "critical", category: "security", rule_id: "sec.secret", title: "Secret-like value", confidence: "approximate", evidence: [{ path: "config/.env.sample", line: 7 }] }),
+    finding({ id: "F-002" }),
+    finding({ id: "F-003", severity: "low", category: "quality", rule_id: "q.long", title: "Long function" }),
+  ],
+  limitations: ["Static review only: nothing was executed.", "Vulnerability lookup not performed."],
+  metrics: {}, method: { ai_allowed: false, ai_mode: "off", ai_host: null, source_kind: "local" },
+  commentary: null,
+  roadmap: {
+    note: "A proposal for the human reviewer, from the server.",
+    groups: [
+      { key: "essential", label: "Essential for release", items: [{ id: "F-001", title: "Secret-like value", severity: "critical", category: "security" }] },
+      { key: "important", label: "Important for release", items: [{ id: "F-002", title: "Import cycle", severity: "high", category: "architecture" }] },
+      { key: "desirable", label: "Desirable", items: [] },
+      { key: "post_release", label: "Post-release improvement", items: [{ id: "F-003", title: "Long function", severity: "low", category: "quality" }] },
+    ],
+  },
+  source_kind: "local", source_label: "my-repo", analysis_status: "done", ...o,
+});
+const analysis = (o: Partial<RepoAnalysis> = {}) => ({
+  id: "a1", url: "", owner: "local", repo: "my-repo", commit_sha: null, status: "done", error: null,
+  created_at: "2026-12-03T09:00:00Z", finished_at: null, source_kind: "local", source_label: "my-repo",
+  review_status: "ready", ai_consent: false, facts: {}, sections: {}, integration_hints: [], prompt_pack: null, ...o,
+}) as RepoAnalysis;
+
+beforeEach(() => { apiMock.mockReset(); }); // braces: a returned mock would be run as a teardown function
+afterEach(() => vi.unstubAllGlobals());
+
+describe("ReviewTab states", () => {
+  it("shows counts as tables, limitations, and no score, grade or percentage", async () => {
+    apiMock.mockResolvedValue(review());
+    const { container } = renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("heading", { name: "What this review did not check" })).toBeInTheDocument();
+    expect(screen.getByText(/Vulnerability lookup not performed/)).toBeInTheDocument();
+    expect(screen.getByText("No AI was used for this review.")).toBeInTheDocument();
+    const sev = screen.getByRole("table", { name: "By severity" });
+    expect(within(sev).getByRole("row", { name: /Critical\s*1/ })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "By category" })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\d\s?%/);
+    expect(container.textContent).not.toMatch(/\b(score|grade)\s*[:=]/i);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByText(/no overall score or grade/i)).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledTimes(1);
+    expect(apiMock).toHaveBeenCalledWith("/repo-analyses/a1/review");
+  });
+  it("shows a loading state first, then the review", async () => {
+    let release: (r: RepoReview) => void = () => {};
+    apiMock.mockReturnValue(new Promise<RepoReview>((res) => { release = res; }));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(screen.queryByRole("heading", { name: "What this review did not check" })).toBeNull();
+    release(review());
+    expect(await screen.findByRole("heading", { name: "What this review did not check" })).toBeInTheDocument();
+  });
+  it("explains 409 not ready and offers retry", async () => {
+    apiMock.mockImplementationOnce(() => Promise.reject(new ApiError(409, "review_not_ready", "The review is not ready yet.")));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/not ready yet/);
+    apiMock.mockResolvedValueOnce(review());
+    await userEvent.click(screen.getByRole("button", { name: /try again/i }));
+    expect(await screen.findByRole("heading", { name: "Findings" })).toBeInTheDocument();
+  });
+  it("explains 404 and a failed review without a retry button", async () => {
+    apiMock.mockImplementationOnce(() => Promise.reject(new ApiError(404, "not_found", "x")));
+    const { unmount } = renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/no longer exists/);
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull();
+    unmount();
+    apiMock.mockImplementationOnce(() => Promise.reject(new ApiError(409, "review_unavailable", "The review failed for this repository.")));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The review failed for this repository.");
+  });
+  it("shows a generic error with retry", async () => {
+    apiMock.mockImplementationOnce(() => Promise.reject(new ApiError(500, "unavailable", "The workspace server is unavailable.")));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByText(/workspace server is unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /try again/i })).toBeInTheDocument();
+  });
+  it("says what was checked, not 'all good', when there are no findings", async () => {
+    apiMock.mockResolvedValue(review({ findings: [], summary: { total: 0, by_severity: {}, by_category: {} } }));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByText("No findings were raised")).toBeInTheDocument();
+    expect(screen.getByText(/not a guarantee/)).toBeInTheDocument();
+    expect(screen.queryByText(/all good|passed|healthy/i)).toBeNull();
+  });
+});
+
+describe("findings", () => {
+  it("lists most severe first and expands with the keyboard", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const list = await screen.findByRole("list", { name: /Findings, most severe first/ });
+    const buttons = within(list).getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("Secret-like value");
+    expect(buttons[0]).toHaveAttribute("aria-expanded", "false");
+    buttons[0].focus();
+    await userEvent.keyboard("{Enter}");
+    expect(buttons[0]).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Approximate — verify", { selector: "dd" })).toBeInTheDocument();
+    expect(screen.getByText("config/.env.sample:7")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy config/.env.sample:7" })).toBeInTheDocument();
+    expect(screen.getByText("sec.secret", { selector: "dd" })).toBeInTheDocument();
+  });
+  it("filters by severity, category and confidence, and searches", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await screen.findByRole("list", { name: /Findings/ });
+    await userEvent.selectOptions(screen.getByLabelText("Severity"), "low");
+    expect(screen.getByText("Showing 1 of 3 findings.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Severity"), "");
+    await userEvent.selectOptions(screen.getByLabelText("Category"), "security");
+    expect(screen.getByText("Showing 1 of 3 findings.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Category"), "");
+    await userEvent.selectOptions(screen.getByLabelText("Confidence"), "approximate");
+    expect(screen.getByText("Showing 1 of 3 findings.")).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Confidence"), "");
+    await userEvent.type(screen.getByLabelText("Search findings"), "nothing-matches");
+    expect(screen.getByText("No findings match these filters.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByText("Showing 3 of 3 findings.")).toBeInTheDocument();
+  });
+  it("renders the server-provided roadmap groups and marks it as a proposal", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const essential = await screen.findByRole("region", { name: "Essential for release" });
+    expect(within(essential).getByText(/Secret-like value/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Important for release" })).toHaveTextContent("Import cycle");
+    expect(screen.getByRole("region", { name: "Post-release improvement" })).toHaveTextContent("Long function");
+    expect(screen.getByRole("region", { name: "Desirable" })).toHaveTextContent("Nothing in this group.");
+    expect(screen.getByText(/proposal for the human reviewer/)).toBeInTheDocument();
+  });
+  it("shows AI commentary in a separate labelled panel, as plain text", async () => {
+    apiMock.mockResolvedValue(review({ commentary: { status: "ai_draft", source: "ai_draft", text: "Look at <b>this</b> [x](javascript:alert(1)) first." } }));
+    const { container } = renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const panel = await screen.findByRole("region", { name: "AI commentary — not findings — awaiting review" });
+    expect(panel).toHaveTextContent("Look at <b>this</b> [x](javascript:alert(1)) first.");
+    expect(container.querySelector("b")).toBeNull();
+    expect(container.querySelector("a")).toBeNull();
+  });
+  it("omits the commentary panel when there is none", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await screen.findByRole("heading", { name: "Findings" });
+    expect(screen.queryByText(/AI commentary/)).toBeNull();
+  });
+});
+
+describe("hostile repository text", () => {
+  it("creates no markup, links or handlers from titles, paths, explanations, commentary or limitations", async () => {
+    const evil = `${HOSTILE} [click](https://evil.example) javascript:alert(1) <script>alert(1)</script>`;
+    apiMock.mockResolvedValue(review({
+      findings: [finding({ id: "F-9", title: evil, explanation: evil, recommendation: evil, rule_id: HOSTILE, evidence: [{ path: HOSTILE, line: 1 }, { path: LONG, line: 99 }] })],
+      summary: { total: 1, by_severity: { high: 1 }, by_category: { architecture: 1 } },
+      limitations: [evil], source_label: evil,
+      commentary: { status: "ai_draft", source: "ai_draft", text: evil },
+    }));
+    const { container } = renderWithProviders(<ReviewTab analysis={analysis({ source_label: evil })} />);
+    await userEvent.click(await screen.findByRole("button", { name: new RegExp("click") }));
+    expect(container.querySelector("img, script, a, iframe, svg[onload]")).toBeNull();
+    expect(container.querySelector("[onerror], [onclick]")).toBeNull();
+    expect(container.innerHTML).not.toContain("<img");
+    expect(container).toHaveTextContent(HOSTILE);
+    expect(container).toHaveTextContent(`${LONG}:99`);
+    expect(container.querySelector("button[aria-label^='Copy']")).not.toBeNull();
+  });
+});
+
+describe("ReviewDownloads", () => {
+  const a = (o = {}) => ({ id: "a1", status: "done", review_status: "ready", source_kind: "local", source_label: "my-repo", ...o });
+  it("is disabled with a visible reason until the analysis is done and the review ready", () => {
+    renderWithProviders(<ReviewDownloads analysis={a({ status: "reviewing", review_status: "pending" })} />);
+    for (const name of [/Word/, /PowerPoint/, /PDF/, /Markdown/]) expect(screen.getByRole("button", { name })).toBeDisabled();
+    expect(screen.getByText("Available once the analysis has finished.")).toBeInTheDocument();
+  });
+  it("is disabled when the review is unavailable", () => {
+    renderWithProviders(<ReviewDownloads analysis={a({ review_status: "unavailable" })} />);
+    expect(screen.getByRole("button", { name: /Word/ })).toBeDisabled();
+    expect(screen.getByText(/could not be completed/)).toBeInTheDocument();
+  });
+  it("reminds that local exports are confidential, and GitHub ones do not", () => {
+    const { unmount } = renderWithProviders(<ReviewDownloads analysis={a()} />);
+    expect(screen.getByText(/marked Confidential/)).toBeInTheDocument();
+    unmount();
+    renderWithProviders(<ReviewDownloads analysis={a({ source_kind: "github" })} />);
+    expect(screen.queryByText(/marked Confidential/)).toBeNull();
+  });
+  it("downloads with the server's file name and announces it", async () => {
+    const click = vi.fn();
+    const created: HTMLAnchorElement[] = [];
+    const realCreate = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tag: string) => {
+      const el = realCreate(tag);
+      if (tag === "a") { (el as HTMLAnchorElement).click = click; created.push(el as HTMLAnchorElement); }
+      return el;
+    });
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(new Response("DOC", { status: 200, headers: { "content-disposition": 'attachment; filename="my-repo-repository-review.docx"' } }));
+    vi.stubGlobal("fetch", fetchMock);
+    renderWithProviders(<ReviewDownloads analysis={a()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Word/ }));
+    await waitFor(() => expect(click).toHaveBeenCalled());
+    expect(fetchMock).toHaveBeenCalledWith("/api/repo-analyses/a1/review/export?format=docx");
+    expect(created.at(-1)?.download).toBe("my-repo-repository-review.docx");
+    expect(screen.getByRole("status")).toHaveTextContent("Downloaded my-repo-repository-review.docx.");
+    vi.restoreAllMocks();
+  });
+  it("falls back to <label>-repository-review.<ext> and shows a 409 inline", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: "review_not_ready", message: "The review is not ready yet.", details: null } }), { status: 409 })));
+    renderWithProviders(<ReviewDownloads analysis={a()} />);
+    await userEvent.click(screen.getByRole("button", { name: /PDF/ }));
+    expect(await screen.findByText("The review is not ready yet.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("not ready");
+  });
+  it("shows a network error inline", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    renderWithProviders(<ReviewDownloads analysis={a()} />);
+    await userEvent.click(screen.getByRole("button", { name: /Markdown/ }));
+    expect(await screen.findByText(/Cannot reach the workspace server/)).toBeInTheDocument();
+  });
+});

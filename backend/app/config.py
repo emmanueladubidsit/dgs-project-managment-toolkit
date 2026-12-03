@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     test_database_url: str = (
         "postgresql+psycopg://dgs:dgs_local_dev@localhost:5433/dgs_workspace_test"
     )
-    cors_origins: str = "http://localhost:3010"
+    cors_origins: str = "http://localhost:3010,http://127.0.0.1:3010"
     log_level: str = "INFO"
     # Voice: "auto" uses local Whisper when installed; "none" disables transcription.
     transcription_provider: str = "auto"
@@ -33,6 +33,22 @@ class Settings(BaseSettings):
     # Recommended folder for technical projects; "Discover projects" scans it. Overridable in
     # Administration (stored as the "projects" system setting).
     projects_root: str = "~/Projects"
+
+    # GitHub repository analyzer (ADR 0013): shallow clone of a public repo on user request only.
+    repo_analyzer_enabled: bool = True
+    repo_analyzer_workdir: str = "data/repo-analyzer"
+    repo_analyzer_max_mb: int = 200
+    repo_analyzer_max_files: int = 20000
+    repo_analyzer_clone_timeout: int = 120
+    # An analysis whose last status change is older than this is treated as interrupted.
+    repo_analyzer_stale_minutes: int = 20
+    # Host names the whole API accepts in the Host header (DNS-rebinding guard). The default
+    # adds host.docker.internal because the containerised web proxies to the API under that name.
+    allowed_hosts: str = "localhost,127.0.0.1,[::1],host.docker.internal"
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip()]
 
     @property
     def cors_origin_list(self) -> list[str]:

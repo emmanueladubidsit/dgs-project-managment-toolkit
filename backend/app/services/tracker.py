@@ -64,6 +64,8 @@ SKIP_ROW_RE = re.compile(
 )
 NUMBERED_RE = re.compile(r"(?:^|\s)(\d{1,2})[.)]\s+")
 ID_RE = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d{1,5}\b")
+ISO_DATE_RE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+PHASE_COLUMNS = ("phase", "milestone", "stage", "workstream", "deliverable")
 
 
 # ---------------------------------------------------------------- data
@@ -390,7 +392,14 @@ def parse_tracker(text: str, file_date: date) -> Tracker:
             while j < len(lines) and lines[j].lstrip().startswith("|"):
                 rows.append(_cells(lines[j]))
                 j += 1
-            _table(tr, header, rows, section, section_anchor, pending_section_items)
+            if _is_phase_table(header):
+                _phase_table(tr, header, rows, section, add_milestone)
+            else:
+                iso = ISO_DATE_RE.search(section)
+                heading_day = date(*map(int, iso.groups())) if iso else None
+                _table(
+                    tr, header, rows, section, section_anchor, pending_section_items, heading_day
+                )
             i = j
             continue
         i += 1
@@ -425,12 +434,97 @@ def _col(header: list[str], *names: str) -> int | None:
     return None
 
 
-def _table(tr, header, rows, section, anchor, pending):
+def _dated_section_table(tr, rows, header, section, day, done_c, ev_c, pending) -> None:
+    """A work table under a heading such as "Daily activity (2026-11-27)": one done item per row,
+    titled by its first column (e.g. the stage), with the row's text kept as evidence."""
+    when = working_day(day)
+    titles = []
+    tr.sections_recognised += 1
+    for cells in rows:
+        if len(cells) <= done_c:
+            continue
+        body = _plain(cells[done_c])
+        title = _plain(cells[0]) if done_c != 0 else body
+        if not body or not title or SKIP_ROW_RE.match(body):
+            continue
+        evidence = _plain(cells[ev_c]) if ev_c is not None and ev_c < len(cells) else ""
+        it = TrackerItem(
+            key=_key("done", when, title),
+            kind="done",
+            title=title[:300],
+            status="completed",
+            item_date=when,
+            original_date=day if day != when else None,
+            section=section,
+            evidence=f"{day}: {title} — {body}" + (f" (evidence: {evidence})" if evidence else ""),
+            task_ids=ID_RE.findall(body),
+        )
+        tr.items.append(it)
+        pending.setdefault(section, []).append(it)
+        titles.append(title)
+    if titles:
+        tr.days.append(
+            DayLog(
+                key=_key("day", when),
+                item_date=when,
+                text="; ".join(titles),
+                original_dates=[day] if day != when else [],
+                section=section,
+            )
+        )
+
+
+def _is_phase_table(header: list[str]) -> bool:
+    return len(header) >= 2 and header[0] in PHASE_COLUMNS and _col(header, "status") is not None
+
+
+def _phase_table(tr, header, rows, section, add_milestone) -> None:
+    """A "Phase | Status | Evidence" table: one milestone, one status item per phase row."""
+    status_c, ev_c = _col(header, "status"), _col(header, "evidence", "notes")
+    ms = None
+    statuses: list[str] = []
+    for cells in rows:
+        if len(cells) <= status_c:
+            continue
+        word = _plain(cells[status_c]).lower().split(" (")[0].strip()
+        status = STATUS_MAP.get(word)
+        name = re.sub(r"^\d+[.)]?\s+", "", _plain(cells[0]))
+        if not status or not name:
+            continue
+        if ms is None:
+            ms = add_milestone(_section_title(section) or "Phases", None, None, "planned")
+        statuses.append(status)
+        evidence = _plain(cells[ev_c]) if ev_c is not None and ev_c < len(cells) else ""
+        tr.items.append(
+            TrackerItem(
+                key=_key("status", ms.key, name),
+                kind="status",
+                title=name[:300],
+                status=status,
+                item_date=None,
+                section=section,
+                milestone_key=ms.key,
+                evidence=f"{name}: {word}" + (f" (evidence: {evidence})" if evidence else ""),
+                task_ids=ID_RE.findall(" ".join(cells)),
+            )
+        )
+    if ms:
+        tr.sections_recognised += 1
+        if all(x == "completed" for x in statuses):
+            ms.status = "achieved"
+        elif any(x in ("completed", "in_progress") for x in statuses):
+            ms.status = "in_progress"
+
+
+def _table(tr, header, rows, section, anchor, pending, heading_day=None):
     day_c = _col(header, "day", "when", "date")
-    done_c = _col(header, "what was done", "done", "work done")
+    done_c = _col(header, "what was done", "done", "work done", "work completed")
     task_c = _col(header, "tasks", "task")
     when_c = _col(header, "done when", "acceptance")
     ev_c = _col(header, "evidence")
+    if day_c is None and heading_day and done_c is not None:
+        _dated_section_table(tr, rows, header, section, heading_day, done_c, ev_c, pending)
+        return
     if day_c is None or (done_c is None and task_c is None):
         return  # not a daily table (e.g. feature comparison)
     if done_c is not None and header[done_c] == "done when":

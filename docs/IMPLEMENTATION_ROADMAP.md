@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Last updated: **25 November 2026**. Update this file at the end of every working session.
+Last updated: **3 December 2026**. Update this file at the end of every working session.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -15,8 +15,113 @@ Last updated: **25 November 2026**. Update this file at the end of every working
 | 8 | AI-assisted productivity (provider-independent, suggestions only) | ✅ Done (+ stakeholder exports) |
 | 9 | Voice and Claude Code integration | ✅ Done (MCP + hooks, read-only codebase sync) |
 | 10 | Administration, polish, release | Partly done (health, diagnostics, backup guidance) |
+| Post-MVP | Repository analyzer, code map and local review (ADRs 0013–0015) | Implemented — awaiting owner acceptance (uncommitted; migrations 0007–0010 applied to the real database on 3 December 2026; checked in a headless browser, not yet accepted) |
 
 ## Session log
+
+### 3 December 2026 (later) — migration applied, app-wide request guard, browser check
+
+- **Housekeeping done:** root `CLAUDE.md`, `prompt.md` and `standard_prompt.md` were deleted after
+  confirming the `.claude/history/archive/*.pre-split` copies are byte-identical.
+  `.claude/CLAUDE.md` (8,041 bytes) is now the only always-loaded project instruction file.
+- **Migration applied:** `make migrate` was run on the owner's real database after `make backup`
+  (`backups/workspace-2026-12-03-1625.dump`): revision `d2856bc6441f` → `a4d6f8b2c035`. Tables
+  `repo_analyses`, `repo_code_graphs` and `repo_explorer_progress` exist; existing data unchanged
+  (4 projects, 161 tasks).
+- **Owner decision: request protections apply to the whole API.** Implemented as
+  `RequestGuardMiddleware` (`backend/app/api/request_guard.py`): Host allow-list on every request
+  (no exemptions); Origin check on POST/PUT/PATCH/DELETE; JSON content type required on bodies.
+  Documented exemptions only: extension routes (`/api/clips`, project file preview/write) accept
+  `chrome-extension`/`moz-extension` origins only with `X-Workspace-Token`; `POST /api/voice/notes`
+  accepts multipart; `POST /api/claude/events` accepts any content type but needs a token. Default
+  CORS origins now include `http://127.0.0.1:3010` as well as `http://localhost:3010`.
+  Still true: no authentication exists; same-machine programs and browser extensions with host
+  permission can call the API.
+- **Verified (3 December 2026):** `make test` — backend 2,108 passed, frontend 148 passed;
+  `make check` clean. `make e2e` was **not** run.
+- **Deployment (local):** the API runs under launchd agent `com.dgs.workspace-api` (restart:
+  `launchctl kickstart -k gui/$(id -u)/com.dgs.workspace-api`); restarted and serving the new code.
+  After restart: forged Host → 403, text/plain POST → 415, foreign Origin POST → 403 on
+  non-analyzer routes too. Docker: only the web image was rebuilt (`docker compose build web`,
+  `docker compose up -d --no-deps web`); `dgs-workspace-web` is up on 127.0.0.1:3010,
+  `/repo-analyzer` returns 200 and the container's `/api` proxy to the Mac API works through the new
+  Host check. The db container and other projects' containers were untouched.
+- **Browser check (headless Chromium via the frontend's Playwright, against http://localhost:3010
+  and the real API):** list page; GitHub link analysis (octocat/Hello-World); local-folder review of
+  this repository (AI consent box unticked by default); report; Code map (React Flow rendered;
+  selecting a node marked it Explored, +5 XP for a folder, saved and persisted across reload);
+  Outline view in sync; 4 quests; quiz answer scored +25 XP; Review tab (21 findings: 0 critical,
+  6 high, 8 medium, 7 low; no overall score; "Approximate — verify" labels; roadmap groups;
+  limitations block); Word download produced a valid file (17 tables, Confidential marking present,
+  local path absent). No console errors and no failed network requests were captured. The two test
+  analyses were deleted afterwards (database has 0 analyses). This is a headless check, not owner
+  acceptance.
+- **Open items (found from screenshots, not fixed):** (1) the minimap overlaps expanded nodes at the
+  bottom-right and the view does not re-fit after expanding a folder, so children can sit
+  off-screen; the map area is short (about 540 px). (2) The detail panel shows "Uses: None
+  recorded" for a folder whose collapsed group is drawn with an `imports` edge to External
+  packages — edges lifted onto collapsed folders are not listed in the panel (likely a display
+  inconsistency, unconfirmed).
+- **Still not verified:** AI modes against a real Ollama or remote service; Word/PowerPoint opened
+  in Microsoft Office; PowerPoint/PDF opened in a viewer; large repositories; `make e2e`;
+  screen-reader use; dark theme and contrast of the dimmed "unexplored" state; the real extension
+  and Claude Code hooks through the new guard; the Dockerised API container (not used).
+- **Owner actions remaining:** review the feature and decide on acceptance. The earlier "owner
+  must run `make migrate`", "delete root files" and "decide on app-wide checks" items are done.
+
+### 3 December 2026 — repository analyzer, code map and local review (ADRs 0013–0015)
+
+- **Built (uncommitted):** a GitHub repository analyzer (ADR 0013) — public `github.com` links
+  only, hardened shallow clone, rule-based facts, AI narrative through the existing provider (Off /
+  connected / copy-and-paste). A code map (ADR 0014) using tree-sitter for Python, JS/TS, Go and
+  Java, with quests, a quiz and server-side XP, and an explorer UI on React Flow
+  (`@xyflow/react` 12.12.1). A local-folder deep-dive review for cloned private repositories
+  (ADR 0015): rule-based findings (architecture, quality, security, operations; offline dependency
+  hygiene), no overall score, code is never executed, AI opt-in per run, and Word, PowerPoint, PDF
+  and Markdown review documents marked Confidential for local sources.
+- **Migrations 0007–0010** (additive). At the time of this entry the real database was still at
+  `d2856bc6441f`; it was migrated later the same day (see the "later" entry above).
+- **Dependencies added:** backend tree-sitter 0.26.1, tree-sitter-python 0.25.0, -javascript 0.25.0,
+  -typescript 0.23.2, -go 0.25.0, -java 0.23.5 (all MIT, vetted against PyPI on 3 December 2026);
+  frontend `@xyflow/react` 12.12.1 (MIT, vetted against npm). `npm audit --omit=dev` reports 5
+  pre-existing findings (cross-spawn, minimatch via shadcn and ts-morph), not in these packages.
+- **Security review** by the read-only security-reviewer agent: 0 Critical, 1 High, 5 Medium, 7 Low.
+  All were fixed with regression tests except two documented-only items: the personal path default
+  in `docker-compose.projects.yml`, and the Dockerfile binding 0.0.0.0 while compose maps
+  127.0.0.1. **Residual risk at that time:** the rest of the API was exposed to localhost CSRF and
+  DNS-rebinding; the owner later decided to apply the checks app-wide (see the "later" entry).
+- **Verified at that point (`make test`, `make check`, 3 December 2026):** backend 496 passed;
+  frontend 148 passed in 14 files; ruff, ruff format, eslint and tsc clean. `make e2e` was **not**
+  run. (Superseded counts: backend 2,108 in the "later" entry.)
+- **Live smoke test (3 December 2026)** on a throwaway database `dgs_smoke` on port 8011, since
+  removed; the owner's database and port 8010 were untouched. All migrations applied from empty to
+  head; a real `git clone` of github.com/octocat/Hello-World completed (commit 7fd1a60, work folder
+  emptied); a local-folder review of this repository completed (358 files; 2,468 graph nodes, 4,513
+  edges; 21 findings: 0 critical, 6 high, 8 medium, 7 low; 4 quests, 20 quiz questions); forged Host
+  returned 403, text/plain POST 415, foreign Origin 403; XP could not be forged; Word (17 tables),
+  PowerPoint (15 slides), PDF and Markdown exports were generated; the Confidential marking and
+  "vulnerability lookup not performed" were present; the project's database password and the local
+  path did not appear in any output. Run with AI off only; AI modes were tested with fakes, not a
+  real model.
+- **Not verified at that point (browser and web container since checked; see the "later" entry for
+  the current list):** the UI in a browser; containers and compose; `make e2e`; Word and PowerPoint
+  files were reopened with python-docx and python-pptx but not opened in Office; AI modes against
+  a real Ollama or remote service; performance on large repositories.
+- **Owner actions at that point:** run `make migrate`, delete the root files, check the feature in
+  a browser, decide on app-wide request checks — the first, second and fourth are now done.
+- ADRs 0013–0015 are Accepted as decisions; the running feature is not yet accepted.
+
+### 2 December 2026 — Claude configuration split into layers (ADR 0012)
+
+- `CLAUDE.md` (49,908 B, loaded every session) becomes `.claude/CLAUDE.md` (about 8 KB). The Master
+  Standard and the product brief were moved verbatim, by line range, into `.claude/governance/`,
+  `processes/`, `skills/` and `vision/`; `ROUTER.md` maps each task type to the only documents,
+  skill and agent it needs. Five agents (sonnet/haiku) and seven skills were added. Brief phases
+  0–9 are archived. Byte-identical pre-split copies are in `.claude/history/archive/`.
+- Root `CLAUDE.md`, `prompt.md` and the duplicate `standard_prompt.md` were to be removed from the
+  root (done on 3 December 2026); README and `docs/PRODUCT_REQUIREMENTS.md` links updated. No application code changed.
+- Verified by script: every original non-blank line appears exactly once; links resolve; no
+  `@imports`. Loading behaviour in a fresh session is not yet observed. Left uncommitted.
 
 ### 25 November 2026 (later) — browser extension for AI tools, cleaner reports
 
@@ -164,3 +269,17 @@ review the suggestions. Direct Claude tools stay optional, subject to organisati
 - AI: streaming answers; saving Assistant conversations; AI-assisted delivery planning (distribute
   tasks over the target period); semantic search over knowledge (embeddings).
 - Exports: branded templates (logo, organisation colours); charts in status decks.
+
+## Session log: 27 Nov 2026 (reports, Docker, project sync)
+
+Implemented and tested (backend 148 tests, lint clean; no end-to-end run):
+- Docker: web app and database in Compose; the API runs on the Mac under a launch agent
+  (`com.dgs.workspace-api`) so it can read project folders. See `DEVELOPMENT_SETUP.md`.
+- Reports: daily and weekly "Built and changed" section, at most two lines per project per day,
+  from `day_notes.py` (the project's daily reports, then `PROJECT_CHANGELOG.md`/`CHANGELOG.md`
+  dated headings, then `.claude/history/worklog` titles) falling back to commits and edited files.
+- Refresh tracker now syncs the folder first (commits and uncommitted edits since the last sync).
+- Tracker reader also understands a "Phase | Status | Evidence" table and a work table under a
+  dated heading such as "Daily activity (2026-11-27)". Suggestions still need your review.
+- Known: repositories with no commits fail to sync; folders that are not git repositories only
+  record edits made after they were connected; the monthly report is unchanged.

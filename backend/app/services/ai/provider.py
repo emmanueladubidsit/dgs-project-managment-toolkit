@@ -7,6 +7,7 @@
   or Copilot account) and paste the answer back. No API or key needed.
 """
 
+import re
 import time
 from dataclasses import dataclass
 
@@ -15,6 +16,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.system import AIInteraction, SystemSetting
+from app.services.ai.locality import is_local_endpoint
+from app.services.privacy import redact_secrets
 
 SETTINGS_KEY = "ai"
 
@@ -99,7 +102,7 @@ class AIConfig:
             "timeout_seconds": self.timeout_seconds,
             "max_context_chars": self.max_context_chars,
             "api_key_set": bool(self.api_key),
-            "is_local": self.base_url.startswith(("http://localhost", "http://127.0.0.1")),
+            "is_local": is_local_endpoint(self.base_url),
         }
 
 
@@ -192,7 +195,9 @@ def complete(
             r = client.post(url, json=body, headers=headers)
     except httpx.ConnectError as e:
         _log(db, feature, cfg, prompt, "", started, "connection refused")
-        raise AIError(f"Cannot reach the AI service at {cfg.base_url}. Is it running?") from e
+        raise AIError(
+            f"Cannot reach the AI service at {safe_url(cfg.base_url)}. Is it running?"
+        ) from e
     except httpx.TimeoutException as e:
         _log(db, feature, cfg, prompt, "", started, "timeout")
         raise AIError(
@@ -220,14 +225,26 @@ def complete(
     return text
 
 
+def safe_url(url: str | None) -> str:
+    """The address with any user name and password removed (`http://user:pass@host` -> host)."""
+    return re.sub(r"(?i)\b([a-z][a-z0-9+.\-]*://)[^\s/@]*@", r"\1", url or "")
+
+
+def safe_text(text: str, limit: int = 300) -> str:
+    """Text from a remote service or an exception, made safe to store or show: no URL
+    credentials, no secret-looking values, no control characters, bounded length."""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", redact_secrets(safe_url(text)))
+    return cleaned.strip()[:limit]
+
+
 def _error_detail(r: httpx.Response) -> str:
     try:
         data = r.json()
         err = data.get("error", data)
         msg = err.get("message") if isinstance(err, dict) else str(err)
-        return (msg or r.reason_phrase)[:200]
+        return safe_text(str(msg or r.reason_phrase), 200)
     except ValueError:
-        return r.reason_phrase or "error"
+        return safe_text(r.reason_phrase or "error", 200)
 
 
 def _strip_thinking(text: str) -> str:

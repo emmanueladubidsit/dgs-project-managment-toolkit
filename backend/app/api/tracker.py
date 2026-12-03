@@ -23,7 +23,7 @@ from app.errors import bad_request, conflict, not_found
 from app.models import Project, ProjectConnection
 from app.models.system import SystemSetting
 from app.schemas.project import ProjectCreate
-from app.services import files, tracker, tracker_import
+from app.services import codebase, files, tracker, tracker_import
 
 router = APIRouter(tags=["tracker"])
 TEMPLATES = Path(__file__).resolve().parents[1] / "templates" / "tracker"
@@ -45,7 +45,11 @@ def refresh(project_id: uuid.UUID, db: Session = Depends(get_db)):
         )
     if not Path(conn.path).is_dir():
         raise bad_request("The connected folder is no longer available.", code="folder_missing")
-    result = tracker_import.refresh_tracker(db, conn)
+    # Sync first so commits and uncommitted edits are recorded, then read the tracker file.
+    sync = codebase.sync_connection(db, conn)
+    result = sync["tracker"]
+    result["new_commits"] = sync["new_commits"]
+    result["files_changed"] = sync["files_changed"]
     return {**result, "pending": tracker_import.pending_count(db, project_id)}
 
 

@@ -125,8 +125,11 @@ def test_daily_report_reflects_real_data_only(client, make_task):
 def test_empty_weekly_report_invents_nothing(client):
     r = client.post("/api/reports/generate", json={"kind": "weekly", "date": str(TODAY)})
     md = r.json()["content"]
-    assert "_No completed work, blockers, risks, decisions or research recorded this week._" in md
-    assert "## Achievements" not in md and "## Blockers" not in md
+    assert (
+        "_No code changes, completed work, blockers, risks, decisions or research "
+        "recorded this week._" in md
+    )
+    assert "## Tasks completed" not in md and "## Blockers" not in md
     assert "Tasks planned this week: **0**" in md
 
 
@@ -222,3 +225,40 @@ def test_admin_system(client):
     info = client.get("/api/admin/system").json()
     assert info["database"]["engine"].startswith("PostgreSQL")
     assert "password" not in str(info).lower()
+
+
+def test_daily_report_lists_real_code_changes(client, project):
+    """Commits recorded for a connected folder appear as what was built; sessions do not."""
+    from datetime import datetime
+
+    from app.db import SessionLocal
+    from app.models import CodeEvent, ProjectConnection
+
+    with SessionLocal() as db:
+        conn = ProjectConnection(project_id=__import__("uuid").UUID(project["id"]), path="/tmp/x")
+        db.add(conn)
+        db.flush()
+        now = datetime.now().astimezone()
+        for kind, ref, title in [
+            ("commit", "a1", "Add login form"),
+            ("commit", "a2", "Add login form"),
+            ("claude_session", "s1", "A long narrative session summary"),
+        ]:
+            db.add(
+                CodeEvent(
+                    connection_id=conn.id,
+                    project_id=conn.project_id,
+                    kind=kind,
+                    ref=ref,
+                    title=title,
+                    detail={"file_count": 3},
+                    occurred_at=now,
+                )
+            )
+        db.commit()
+    md = client.post("/api/reports/generate", json={"kind": "daily", "date": str(TODAY)}).json()[
+        "content"
+    ]
+    assert "## Built and changed" in md
+    assert md.count("Add login form") == 1  # duplicates collapse
+    assert "narrative session summary" not in md

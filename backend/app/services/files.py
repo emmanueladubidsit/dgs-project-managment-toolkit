@@ -92,6 +92,35 @@ class PathError(ValueError):
     pass
 
 
+def file_id(path: Path) -> tuple[int, int] | None:
+    """(device, inode): identifies a folder whatever its spelling, so `/users/me` and `/Users/me`
+    are the same on a case-insensitive file system (macOS default) and aliases cannot dodge a
+    comparison by name."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_dev, st.st_ino)
+
+
+def ancestors_and_self(real: Path) -> list[Path]:
+    return [real, *real.parents]
+
+
+def is_same_or_inside(real: Path, folders: "list[Path] | set[Path]") -> bool:
+    """True when `real` is one of `folders` or lies inside one, by name or by identity."""
+    wanted = {i for i in (file_id(f) for f in folders) if i is not None}
+    names = set(folders)
+    return any(a in names or file_id(a) in wanted for a in ancestors_and_self(real))
+
+
+def _is_forbidden(real: Path) -> bool:
+    exact = {i for i in (file_id(f) for f in EXACT_FORBIDDEN) if i is not None}
+    if real in EXACT_FORBIDDEN or file_id(real) in exact:
+        return True
+    return is_same_or_inside(real, TREE_FORBIDDEN)
+
+
 def validate_root(raw: str) -> Path:
     if not raw or not raw.strip():
         raise PathError("Enter a folder path.")
@@ -104,7 +133,7 @@ def validate_root(raw: str) -> Path:
         raise PathError("That folder does not exist.") from e
     if not real.is_dir():
         raise PathError("That path is a file, not a folder.")
-    if real in EXACT_FORBIDDEN or any(real.is_relative_to(f) for f in TREE_FORBIDDEN):
+    if _is_forbidden(real):
         raise PathError(
             "System folders and your whole home folder cannot be registered. "
             "Choose a specific project folder."

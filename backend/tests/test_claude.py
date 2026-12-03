@@ -365,3 +365,37 @@ def test_prose_and_readme_files_never_change_status():
         "- ISSUE-0003: closed\n## AEH-002 — In progress\n| AEH-005 | Not started |", "x.md"
     )
     assert found["ids"] == {"ISSUE-0003": "completed", "AEH-002": "in_progress", "AEH-005": "todo"}
+
+
+def test_sync_records_uncommitted_edits_made_since_last_sync(tmp_path):
+    """Edits that are not committed yet still show up as a files event (names only)."""
+    import subprocess
+    import time
+
+    from app.db import SessionLocal
+    from app.models import CodeEvent, Project, ProjectConnection
+    from app.services import codebase
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    (repo / "a.py").write_text("x = 1\n")
+    git = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    subprocess.run([*git, "add", "."], check=True)
+    subprocess.run([*git, "commit", "-qm", "Initial"], check=True)
+    with SessionLocal() as db:
+        project = Project(name="Worktree project")
+        db.add(project)
+        db.flush()
+        conn = ProjectConnection(project_id=project.id, path=str(repo))
+        db.add(conn)
+        db.commit()
+        assert codebase.sync_connection(db, conn)["files_changed"] == 0  # first sync: no history
+        time.sleep(1.1)
+        (repo / "b.py").write_text("y = 2\n")
+        (repo / ".env").write_text("SECRET=1\n")
+        result = codebase.sync_connection(db, conn)
+        assert result["files_changed"] == 1  # b.py only; the secrets file is never recorded
+        ev = db.query(CodeEvent).filter_by(kind="files").one()
+        assert "b.py" in ev.title and ".env" not in ev.title
+        assert codebase.sync_connection(db, conn)["files_changed"] == 0  # nothing new

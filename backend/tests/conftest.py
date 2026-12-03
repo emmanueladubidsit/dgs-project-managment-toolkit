@@ -36,7 +36,8 @@ DATA_TABLES = [
     "project_methodologies", "deliverable_definitions", "methodology_activities",
     "methodology_stages", "methodologies", "document_task_links", "project_documents",
     "document_roots", "suggestions", "voice_notes", "system_settings", "ai_interactions",
-    "tracker_entries", "code_events", "project_connections",
+    "tracker_entries", "repo_explorer_progress", "repo_code_graphs", "repo_analyses",
+    "code_events", "project_connections",
 ]  # fmt: skip
 
 
@@ -58,7 +59,7 @@ def _clean():
 
 @pytest.fixture
 def client() -> TestClient:
-    return TestClient(app, raise_server_exceptions=False)
+    return TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
 
 
 @pytest.fixture

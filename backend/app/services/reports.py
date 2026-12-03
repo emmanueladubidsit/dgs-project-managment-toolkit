@@ -12,7 +12,7 @@ from datetime import date, datetime, time, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Milestone, Project, Task, TaskActivity, WorkLog
+from app.models import CodeEvent, Milestone, Project, Task, TaskActivity, WorkLog
 from app.models.enums import ProjectStatus, ReportKind, TaskStatus, WorkLogKind
 from app.schemas.planning import ReportDraft
 from app.services.progress import weighted_progress
@@ -109,6 +109,7 @@ class _Ctx:
             first, *rest = [ln.strip() for ln in w.summary.strip().splitlines() if ln.strip()] or [
                 ""
             ]
+            first = _clip(first)
             text = first + (" …" if rest and not self.technical else "")
             if self.technical and rest:
                 text += "\n" + "\n".join(f"  {ln}" for ln in rest[:12])
@@ -139,6 +140,14 @@ class _Ctx:
 
     def blocked(self) -> list[Task]:
         return list(self.db.scalars(self.live().where(Task.status == TaskStatus.BLOCKED)).unique())
+
+
+MAX_LINE = 160
+MAX_PER_DAY = 2
+
+
+def _clip(text: str, limit: int = MAX_LINE) -> str:
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
 def _n(n: int, word: str, plural: str | None = None) -> str:
@@ -220,6 +229,50 @@ def _added(ctx: _Ctx, created: dict[uuid.UUID, int], exclude: set[uuid.UUID]) ->
     return [f"- {name}: {_n(n, 'new task')} added to the plan." for name, n in sorted(per.items())]
 
 
+KIND_ORDER = {"day_summary": 0, "commit": 1, "claude_task": 2, "files": 3}
+
+
+def _code_changes(ctx: _Ctx, with_date: bool) -> list[str]:
+    """What was actually built or changed, at most two lines per project per day.
+
+    The project's own daily-report headlines win; without them the day falls back to commits,
+    completed Claude Code tasks and edited files recorded for the connected folder. Narrative
+    session summaries are not used."""
+    stmt = (
+        select(CodeEvent)
+        .where(
+            CodeEvent.occurred_at >= ctx.lo,
+            CodeEvent.occurred_at < ctx.hi,
+            CodeEvent.kind.in_(tuple(KIND_ORDER)),
+        )
+        .order_by(CodeEvent.occurred_at)
+    )
+    by_day: dict[tuple[str, date], list[CodeEvent]] = defaultdict(list)
+    for ev in ctx.db.scalars(ctx.scope(stmt, CodeEvent.project_id)):
+        project = ctx.db.get(Project, ev.project_id)
+        if project and project.status != ProjectStatus.ARCHIVED:
+            by_day[(project.name, ev.occurred_at.astimezone().date())].append(ev)
+    items: list[tuple[str, str]] = []
+    for (name, day), evs in sorted(by_day.items(), key=lambda kv: (kv[0][0].lower(), kv[0][1])):
+        evs.sort(key=lambda e: (KIND_ORDER[e.kind], e.occurred_at, e.ref))
+        best = KIND_ORDER[evs[0].kind]
+        seen: set[str] = set()
+        lines: list[str] = []
+        for ev in evs:
+            title = _clip(" ".join(ev.title.split()))
+            if KIND_ORDER[ev.kind] != best or title.lower() in seen:
+                continue
+            seen.add(title.lower())
+            lines.append(title)
+        prefix = f"{_day(day)}: " if with_date else ""
+        extra = len(lines) - MAX_PER_DAY
+        for title in lines[:MAX_PER_DAY]:
+            items.append((name, f"- {prefix}{title}"))
+        if extra > 0 and best in (KIND_ORDER["commit"], KIND_ORDER["claude_task"]):
+            items[-1] = (name, f"{items[-1][1]} (+{extra} more)")
+    return _grouped(ctx, items)
+
+
 def _next_working_day(d: date) -> date:
     n = d + timedelta(days=1)
     while n.weekday() >= 5:
@@ -245,10 +298,6 @@ def _milestone_line(ctx: _Ctx, m: Milestone, suffix: str = "") -> tuple[str, str
     )
 
 
-def _glance(lines: list[str]) -> list[str]:
-    return [ln for ln in lines if ln]
-
-
 def daily(ctx: _Ctx) -> list[str]:
     done = ctx.completed()
     done_ids = {t.id for t in done}
@@ -272,22 +321,9 @@ def daily(ctx: _Ctx) -> list[str]:
         ).unique()
     )
     by_kind = lambda *k: [w for w in logs if w.kind in k]  # noqa: E731
-    projects = {t.project.name for t in done}
     doc = _Doc()
-    doc.add(
-        "At a glance",
-        _glance(
-            [
-                f"- {_n(len(done), 'task')} completed"
-                + (f" across {_n(len(projects), 'project')}" if ctx.portfolio and projects else ""),
-                f"- {_n(len(changed), 'other task')} moved forward" if changed else "",
-                f"- {_n(len(logs), 'update')} recorded" if logs else "",
-                f"- {_n(len(blocked), 'task')} blocked" if blocked else "",
-                f"- {_n(len(next_steps), 'task')} planned for {_fmt(nxt)}" if next_steps else "",
-            ]
-        ),
-    )
-    doc.add("Work completed", _tasks(ctx, done), note_if_empty="completed work")
+    doc.add("Built and changed", _code_changes(ctx, False), note_if_empty="code changes")
+    doc.add("Tasks completed", _tasks(ctx, done), note_if_empty="completed tasks")
     doc.add(
         "Progress on other tasks",
         _grouped(ctx, [(t.project.name, ctx.task_line(t, txt)) for t, txt in changed]),
@@ -378,34 +414,10 @@ def weekly(ctx: _Ctx) -> list[str]:
     by_kind = lambda *k: [w for w in logs if w.kind in k]  # noqa: E731
     pct = f" ({len(planned_done) / len(planned) * 100:.0f}%)" if planned else ""
     doc = _Doc()
-    doc.add(
-        "At a glance",
-        _glance(
-            [
-                f"- {_n(len(done), 'task')} completed ({len(planned_done)} planned, "
-                f"{len(unplanned_done)} unplanned)",
-                f"- {_n(len(outstanding), 'planned task')} still open" if planned else "",
-                "- "
-                + ", ".join(
-                    x
-                    for x in [
-                        f"{_n(len(blocked), 'task')} blocked" if blocked else "",
-                        f"{_n(len(overdue), 'task')} overdue" if overdue else "",
-                    ]
-                    if x
-                )
-                if blocked or overdue
-                else "",
-                f"- {_n(len(ms_now), 'milestone')} moved forward or due this week"
-                if ms_now
-                else "",
-                f"- **{hours_logged:g}h** logged" if ctx.technical and hours_logged else "",
-            ]
-        ),
-    )
+    doc.add("Built and changed", _code_changes(ctx, True), note_if_empty="code changes")
     # Weekend completions count on the following Monday (working days are Monday to Friday).
     doc.add(
-        "Achievements",
+        "Tasks completed",
         _tasks(ctx, done, day=lambda t: working_day(t.completed_at.date())),
         note_if_empty="completed work",
     )

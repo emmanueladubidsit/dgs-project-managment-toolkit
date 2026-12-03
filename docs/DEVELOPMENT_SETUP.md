@@ -70,8 +70,12 @@ that already exist are skipped. The format is documented at the top of `backend/
 ## Configuration
 
 - `backend/.env` (from `backend/.env.example`): `DATABASE_URL`, `TEST_DATABASE_URL`,
-  `CORS_ORIGINS`, `LOG_LEVEL`, `PROJECTS_ROOT` (the recommended projects folder, default
-  `~/Projects`; changeable in Administration → Projects folder).
+  `CORS_ORIGINS` (default `http://localhost:3010,http://127.0.0.1:3010`: open the web app at either), `LOG_LEVEL`, `PROJECTS_ROOT` (the recommended projects folder, default
+  `~/Projects`; changeable in Administration → Projects folder), `REPO_ANALYZER_STALE_MINUTES`
+  (minutes without a status change before a running analysis counts as interrupted, default 20)
+  and `ALLOWED_HOSTS` (Host names the **whole API** accepts, any port; defaults `localhost`, `127.0.0.1`,
+  `[::1]`, `host.docker.internal`; add a container-internal name only if a container reaches the API
+  under it). Both feed the app-wide request guard: see SECURITY_AND_PRIVACY.md.
 - `frontend/.env.local` (optional, from `frontend/.env.example`): `API_ORIGIN`.
 - Root `.env` (optional, from `.env.example`): Docker Compose database credentials and port.
 
@@ -89,6 +93,23 @@ CREATE DATABASE dgs_workspace_test OWNER dgs;
 
 Then set `DATABASE_URL` and `TEST_DATABASE_URL` in `backend/.env` to point at it (for example
 `postgresql+psycopg://dgs:choose-a-password@localhost:5432/dgs_workspace`) and run `make migrate`.
+
+## Viewing the data in pgAdmin
+
+The workspace database is PostgreSQL 17 in Docker (`dgs-workspace-db`), stored on the persistent
+volume `project-managment-toolkit_dgs_pgdata`, so history survives restarts of the app, Docker and
+the computer. To browse it in pgAdmin 4:
+
+1. Start the database (`make db`; Docker Desktop must be running).
+2. In pgAdmin: **Tools → Import/Export Servers → Import**, choose `docs/pgadmin-servers.json`, or
+   register a server by hand: host `localhost`, port **5433**, maintenance database `dgs_workspace`,
+   user `dgs`, password `dgs_local_dev` (local development only; see `docker-compose.yml`).
+3. Open **DGS Workspace → Databases → dgs_workspace → Schemas → public → Tables**. History is in
+   `task_activity` (every task change), `work_logs`, `reports`, `suggestions` and `code_events`.
+
+Browse and query freely, but make changes through the app: editing rows by hand bypasses its rules
+and history. `dgs_workspace_test` is the test database and is emptied by every test run. Keep using
+`make backup` for backups.
 
 ## Backups and restore
 
@@ -122,3 +143,23 @@ Start each session by reading `README.md`, `docs/IMPLEMENTATION_ROADMAP.md` and 
 the module you are changing. A graphify knowledge graph of the code lives in `graphify-out/`
 (git-ignored); query it with `/graphify query "…"` instead of re-reading files, and refresh it
 with `/graphify . --update` after a change.
+
+## Docker for the database and web app; API on the Mac
+
+`docker compose up -d --build` starts PostgreSQL and the web app (`restart: unless-stopped`, so
+they return when Docker Desktop launches; enable Docker Desktop → Settings → General → "Start
+Docker Desktop when you sign in"). The **API runs on the Mac** (`make api`, port 8010) so it can
+read your project folders, which a container cannot do without macOS granting Docker access to
+the Desktop folder. The web container reaches it at `http://host.docker.internal:8010`
+(baked in at build time via `API_ORIGIN`).
+
+- Web http://localhost:3010 · API http://localhost:8010/docs (both bound to localhost).
+- The API starts at login through the launch agent `~/Library/LaunchAgents/com.dgs.workspace-api.plist`
+  (restarts if it stops; log: `~/Library/Logs/dgs-workspace-api.log`). Stop it with
+  `launchctl bootout gui/$(id -u)/com.dgs.workspace-api` (needed before running `make api`);
+  start it again with `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dgs.workspace-api.plist`.
+  It runs `uv run uvicorn` from `backend/`, so it uses the code on disk; restart it after backend
+  changes with `launchctl kickstart -k gui/$(id -u)/com.dgs.workspace-api`.
+- Rebuild the web image after frontend changes: `docker compose up -d --build web`.
+- Optional containerised API: `docker compose --profile container-api -f docker-compose.yml -f
+  docker-compose.projects.yml up -d api` (needs the macOS permission above; stop `make api` first).

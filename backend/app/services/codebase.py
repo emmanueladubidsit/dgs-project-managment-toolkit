@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.models import CodeEvent, ProjectConnection, Suggestion, Task
 from app.models.enums import TaskStatus
 from app.models.voice import SuggestionKind, SuggestionStatus
-from app.services import files, privacy, progress_files, text_tools
+from app.services import day_notes, files, privacy, progress_files, text_tools
 from app.services.tasks import DONE, now
 
 log = logging.getLogger("app.codebase")
@@ -154,6 +154,52 @@ def _event(db: Session, conn: ProjectConnection, kind: str, ref: str, **fields) 
     return ev
 
 
+def _record_working_changes(
+    db: Session, conn: ProjectConnection, top: str, scope: list[str], since: datetime | None
+) -> int:
+    """Record uncommitted edits made since the last sync as one "files" event (names only).
+
+    Without this, work that has not been committed yet is invisible to reports and the tracker."""
+    if since is None:  # first sync: there is no "since", so do not invent history
+        return 0
+    status = git(conn.path, "status", "--porcelain", "-uall", *scope)
+    changed: list[tuple[str, datetime]] = []
+    for line in status.splitlines():
+        rel = line[3:].split(" -> ")[-1].strip().strip('"')
+        parts = Path(rel).parts
+        if not rel or any(p in files.SKIP_DIRS for p in parts) or files.is_sensitive(parts[-1]):
+            continue
+        try:
+            mtime = datetime.fromtimestamp((Path(top) / rel).stat().st_mtime).astimezone()
+        except OSError:  # deleted files have no modification time
+            continue
+        if mtime > since:
+            changed.append((rel, mtime))
+    if not changed:
+        return 0
+    changed.sort(key=lambda c: c[1])
+    newest = changed[-1][1]
+    names = [Path(r).name for r, _ in changed]
+    shown = ", ".join(dict.fromkeys(names[-3:]))
+    more = f" (+{len(names) - 3} more)" if len(names) > 3 else ""
+    ev = _event(
+        db,
+        conn,
+        "files",
+        f"worktree-{newest.isoformat()}",
+        title=privacy.clean(db, f"Edited {shown}{more}", 500) or "Files edited",
+        detail={
+            "files": [r for r, _ in changed[:50]],
+            "file_count": len(changed),
+            "uncommitted": True,
+        },
+        occurred_at=newest,
+    )
+    if ev:
+        conn.last_activity_at = max(conn.last_activity_at or newest, newest)
+    return len(changed) if ev else 0
+
+
 def sync_connection(db: Session, conn: ProjectConnection) -> dict:
     """Refresh git status and record new commits. Returns counts for the caller."""
     result = {
@@ -182,6 +228,9 @@ def sync_connection(db: Session, conn: ProjectConnection) -> dict:
             status = git(conn.path, "status", "--porcelain", *scope)
             conn.uncommitted_changes = len([x for x in status.splitlines() if x.strip()])
             result["uncommitted_changes"] = conn.uncommitted_changes
+            result["files_changed"] = _record_working_changes(
+                db, conn, top, scope, conn.last_synced_at
+            )
             if conn.head:
                 known = db.scalar(
                     select(CodeEvent)
@@ -266,6 +315,7 @@ def sync_connection(db: Session, conn: ProjectConnection) -> dict:
                 force_status=status,
             ),
         )
+        result["day_notes"] = day_notes.sync_day_notes(db, conn)
         result["progress_files"] = pf["progress_files"]
         result["suggestions"] += pf["suggestions"]
         conn.last_error = None
@@ -276,6 +326,7 @@ def sync_connection(db: Session, conn: ProjectConnection) -> dict:
     from app.services import tracker_import  # local import: tracker_import uses this module
 
     t = tracker_import.refresh_tracker(db, conn)
+    result["tracker"] = t
     result["tracker_suggestions"] = t["milestones"] + t["tasks"] + t["updates"] + t["work_logs"]
     result["suggestions"] += result["tracker_suggestions"]
     return result

@@ -1,5 +1,6 @@
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,12 +15,14 @@ from app.api import (
     methodologies,
     planning,
     projects,
+    repo_analyses,
     reports,
     system,
     tasks,
     tracker,
     voice,
 )
+from app.api.request_guard import RequestGuardMiddleware
 from app.config import get_settings
 from app.errors import register_error_handlers
 
@@ -56,10 +59,25 @@ async def _auto_sync_loop() -> None:
         await asyncio.to_thread(run_once)
 
 
+def _fail_stale_analyses() -> None:
+    """Analyses left running by a crashed process are marked failed at start-up."""
+    from app.db import SessionLocal
+    from app.services.repo_analyzer import fail_stale
+    from app.services.repo_analyzer.fetch import sweep_orphans
+
+    try:
+        with SessionLocal() as db:
+            fail_stale(db, timedelta(0))  # nothing can still be running at start-up
+        sweep_orphans()  # temporary clones left behind by a crash
+    except Exception:  # noqa: BLE001 — start-up must not fail if the table is not migrated yet
+        logging.getLogger("app").warning("Could not check for stale repository analyses.")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     import asyncio
 
+    _fail_stale_analyses()
     task = asyncio.create_task(_auto_sync_loop()) if settings.sync_interval_seconds > 0 else None
     yield
     if task:
@@ -72,6 +90,7 @@ app = FastAPI(
     version=settings.app_version,
     description="Local-first project, task and engineering knowledge workspace.",
 )
+app.add_middleware(RequestGuardMiddleware)  # added first = inside CORS; covers every route
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -95,5 +114,6 @@ for module in (
     claude,
     tracker,
     clips,
+    repo_analyses,
 ):
     app.include_router(module.router, prefix="/api")

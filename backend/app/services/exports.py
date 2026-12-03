@@ -1,16 +1,19 @@
 """Render workspace content (a Markdown subset) to Word, PDF and PowerPoint for stakeholders.
 
 Supported Markdown: #/##/### headings, paragraphs, "- " bullets (two-space indent = nested),
-"- [ ]"/"- [x]" checklists, numbered lists, **bold**, _italic_/*italic*, `code` and "---" rules.
+"- [ ]"/"- [x]" checklists, numbered lists, pipe tables (first row is the header; `\\|` is a
+literal pipe), **bold**, _italic_/*italic*, `code` and "---" rules.
 Everything is generated from stored data; nothing is invented here."""
 
 import io
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 from pptx import Presentation
 from pptx.dml.color import RGBColor as PptxRGB
@@ -30,6 +33,8 @@ from reportlab.platypus import (
     Paragraph,
     SimpleDocTemplate,
     Spacer,
+    Table,
+    TableStyle,
 )
 
 BRAND = (0x2B, 0x4F, 0xBF)  # matches the app's primary colour
@@ -45,27 +50,57 @@ MIME = {
 # ---------------------------------------------------------------- parsing
 @dataclass
 class Block:
-    kind: str  # h1 h2 h3 p bullet hr
+    kind: str  # h1 h2 h3 p bullet hr table
     text: str = ""
     level: int = 0
     marker: str = ""  # "", "☐", "☑", "1." …
+    rows: list[list[str]] = field(default_factory=list)  # table: header row first
+
+
+_TABLE_RULE = re.compile(r":?-{2,}:?")
+
+
+def _table_cells(line: str) -> list[str]:
+    inner = line.strip()
+    inner = inner[1:] if inner.startswith("|") else inner
+    inner = inner[:-1] if inner.endswith("|") and not inner.endswith("\\|") else inner
+    return [c.replace("\\|", "|").strip() for c in re.split(r"(?<!\\)\|", inner)]
+
+
+def _table_rows(lines: list[str]) -> list[list[str]]:
+    rows = [_table_cells(line) for line in lines]
+    return [r for r in rows if not all(_TABLE_RULE.fullmatch(c) for c in r if c) or not any(r)]
 
 
 def parse(md: str) -> list[Block]:
     blocks: list[Block] = []
     para: list[str] = []
 
+    table: list[str] = []
+
     def flush():
         if para:
             blocks.append(Block("p", " ".join(s.strip() for s in para)))
             para.clear()
+        if table:
+            rows = _table_rows(table)
+            if rows:
+                blocks.append(Block("table", rows=rows))
+            table.clear()
 
     for raw in md.replace("\r\n", "\n").split("\n"):
         line = raw.rstrip()
         stripped = line.lstrip()
         indent = (len(line) - len(stripped)) // 2
+        if table and not stripped.startswith("|"):
+            flush()
         if not stripped:
             flush()
+            continue
+        if stripped.startswith("|"):
+            if para:
+                flush()
+            table.append(stripped)
             continue
         if re.fullmatch(r"-{3,}|\*{3,}|_{3,}", stripped):
             flush()
@@ -129,6 +164,40 @@ def _footer() -> str:
 
 
 # ---------------------------------------------------------------- Word
+def _shade(cell, fill: str) -> None:
+    shade = OxmlElement("w:shd")
+    shade.set(qn("w:val"), "clear")
+    shade.set(qn("w:color"), "auto")
+    shade.set(qn("w:fill"), fill)
+    cell._tc.get_or_add_tcPr().append(shade)
+
+
+def _docx_table(doc, rows: list[list[str]]) -> None:
+    """A real Word table: shaded, repeating header row, inline formatting kept in cells."""
+    width = max(len(r) for r in rows)
+    table = doc.add_table(rows=len(rows), cols=width)
+    table.style = "Table Grid"
+    for i, row in enumerate(rows):
+        for j in range(width):
+            cell = table.cell(i, j)
+            para = cell.paragraphs[0]
+            for text, bold, italic, code in runs(row[j] if j < len(row) else ""):
+                r = para.add_run(text)
+                r.bold, r.italic = bold or i == 0, italic
+                r.font.size = Pt(9)
+                if code:
+                    r.font.name = "Consolas"
+                if i == 0:
+                    r.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+            if i == 0:
+                _shade(cell, "".join(f"{c:02X}" for c in BRAND))
+        if i == 0:
+            header = OxmlElement("w:tblHeader")
+            header.set(qn("w:val"), "true")
+            table.rows[0]._tr.get_or_add_trPr().append(header)
+    doc.add_paragraph("")
+
+
 def to_docx(title: str, md: str, subtitle: str | None = None) -> bytes:
     doc = Document()
     style = doc.styles["Normal"]
@@ -148,6 +217,8 @@ def to_docx(title: str, md: str, subtitle: str | None = None) -> bytes:
             doc.add_heading(plain(b.text), level=int(b.kind[1]))
         elif b.kind == "hr":
             doc.add_paragraph("")
+        elif b.kind == "table":
+            _docx_table(doc, b.rows)
         else:
             if b.kind == "bullet":
                 style_name = "List Number" if b.marker.endswith(".") else "List Bullet"
@@ -250,6 +321,35 @@ def to_pdf(title: str, md: str, subtitle: str | None = None) -> bytes:
             )
             pending.clear()
 
+    def table_flowable(rows: list[list[str]]) -> Table:
+        cols = max(len(r) for r in rows)
+        small = ParagraphStyle("tc", parent=s["p"], fontSize=8, leading=10)
+        head = ParagraphStyle("th", parent=small, textColor=colors.white, fontName="Helvetica-Bold")
+        data = [
+            [
+                Paragraph(_pdf_text(r[j] if j < len(r) else ""), head if i == 0 else small)
+                for j in range(cols)
+            ]
+            for i, r in enumerate(rows)
+        ]
+        weights = [
+            min(max((len(plain(r[j])) if j < len(r) else 0) for r in rows) + 4, 48)
+            for j in range(cols)
+        ]
+        total = A4[0] - 36 * mm
+        widths = [total * w / sum(weights) for w in weights]
+        t = Table(data, colWidths=widths, repeatRows=1)
+        t.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), brand),
+                    ("GRID", (0, 0), (-1, -1), 0.4, colors.lightgrey),
+                    ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ]
+            )
+        )
+        return t
+
     for b in blocks:
         if b.kind == "bullet":
             prefix = f"{b.marker} " if b.marker else ""
@@ -264,6 +364,8 @@ def to_pdf(title: str, md: str, subtitle: str | None = None) -> bytes:
             story.append(
                 HRFlowable(width="100%", color=colors.lightgrey, spaceBefore=6, spaceAfter=6)
             )
+        elif b.kind == "table":
+            story += [table_flowable(b.rows), Spacer(1, 6)]
         else:
             story.append(Paragraph(_pdf_text(b.text), s[b.kind]))
     flush_list()
@@ -331,6 +433,8 @@ def to_pptx(title: str, md: str, subtitle: str | None = None) -> bytes:
                 continue
         if b.kind in ("p", "bullet", "h3"):
             sections[-1][1].append(b)
+        elif b.kind == "table":  # a table becomes one line per data row
+            sections[-1][1].extend(Block("bullet", " | ".join(r)) for r in b.rows[1:])
 
     for heading, items in sections:
         items = items or [Block("p", "None recorded.")]

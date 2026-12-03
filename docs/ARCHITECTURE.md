@@ -36,11 +36,15 @@ move to another host later without changing the frontend.
 | `services/ai/features.py` | Prompts and JSON parsing for each AI feature |
 | `services/progress_files.py` | Local, read-only progress-file reading for Claude progress ([ADR 0009](DECISIONS/0009-local-progress-file-sync.md)) |
 | `services/codebase.py` | Read-only git sync, Claude hook handling and task matching ([ADR 0008](DECISIONS/0008-claude-code-sync-via-mcp-and-hooks.md)) |
+| `services/repo_analyzer/` | GitHub repository analyzer ([ADR 0013](DECISIONS/0013-github-repository-analyzer.md)): `url` (strict validation), `fetch` (hardened shallow clone, injectable cloner), `manifests`, `facts` (rule-based, secret-filtered, no symlinks), `hints` (rule-based), `draft` (grounded AI sections in all three modes), `runner` (lifecycle: queued → cloning → analysing → mapping → reviewing → drafting → done, one at a time; local runs skip `cloning`), `codemap` (stores and serves the code map, quiz answers and explorer progress); ADR 0015 adds `local` (local-folder source read in place, path validation reusing `services/files.validate_root`, the two fixed read-only git commands), `ai_gate` (opt-in AI per run, what would receive data), `review_docs` (Word / PowerPoint / Markdown / PDF review documents) |
+| `services/repo_analyzer/review/` | Rule-based repository review ([ADR 0015](DECISIONS/0015-local-repository-review-and-review-documents.md); rules and thresholds in [REPO_REVIEW_RULES.md](REPO_REVIEW_RULES.md)): pure functions over the facts, the code graph and one bounded read of source/config files. `thresholds` (named constants), `model` (finding shape, context), `scan` + `patterns` (secret locations by type, risky constructs, TODOs; tree-sitter confirms eval/shell/TLS), `inventory` (secret-looking file names, never opened), `architecture`, `quality`, `security`, `operations`, `dependencies` (offline), `roadmap` (deterministic grouping), `commentary` (optional AI draft, labelled, not a finding). Never executes anything, no network, no score |
+| `services/ai/locality.py` | Is an AI endpoint loopback? Decided from the parsed host (not a text prefix), so `localhost.evil.com` and userinfo tricks are remote |
+| `services/repo_analyzer/code_graph/` | Repository code map ([ADR 0014](DECISIONS/0014-repository-code-map-and-explorer.md)): `languages` (extension → vetted tree-sitter grammar, graceful file-level fallback), `parse` (512 KB cap, per-file time budget, never executes code), `extract_python` / `extract_js_ts` / `extract_go` / `extract_java`, `resolve` (import resolution to files, folders or external packages), `graph` (assembly, bounds, degree, `build_graph(path)` works on any prepared folder), `describe` (deterministic roles and explanations), `quests`, `quiz`, `progress` (server-side XP), `explain` (AI explanations, three modes) |
 | `services/privacy.py` | Name masking and secret redaction for text entering or leaving the workspace |
 | `mcp_server.py` | MCP server for Claude Code (`list_open_tasks`, `report_task_progress`, `record_update`) |
 | `seed_projects.py` | Seeds real projects from git-ignored JSON specs |
-| `services/exports.py` | Markdown → Word (python-docx), PDF (ReportLab) and PowerPoint (python-pptx) |
-| `api/` | Routers: `projects`, `tasks`, `planning`, `reports`, `system` (dashboard, health, admin), `knowledge` (+ global search), `methodologies`, `documents`, `voice` (+ suggestions), `ai`, `exports`, `claude` (connections, hooks, MCP support, privacy) |
+| `services/exports.py` | Markdown → Word (python-docx), PDF (ReportLab) and PowerPoint (python-pptx); pipe tables render as real tables in Word and PDF (ADR 0015) |
+| `api/` | Routers: `projects`, `tasks`, `planning`, `reports`, `system` (dashboard, health, admin), `knowledge` (+ global search), `methodologies`, `documents`, `voice` (+ suggestions), `ai`, `exports`, `claude` (connections, hooks, MCP support, privacy), `repo_analyses` (repository analyzer for GitHub links and local folders, code map, quiz and explorer progress, review and review documents) |
 | `errors.py` | One error shape: `{"error": {"code", "message", "details"}}`; unexpected errors are logged, never leaked |
 
 ### Core business rules
@@ -76,7 +80,26 @@ move to another host later without changing the frontend.
 - **Task detail** opens anywhere through `TaskSheetProvider` (`useOpenTask()`).
 - **Components**: `common.tsx` (page header, badges, progress, empty/error/loading states),
   `task-views.tsx` (Kanban, table, filters), `task-sheet.tsx`, dialogs for projects, tasks,
-  milestones and work logs, `report-composer.tsx`, `planned-module.tsx`.
+  milestones and work logs, `report-composer.tsx`, `planned-module.tsx`,
+  `repo-analyzer.tsx` / `repo-report.tsx` (repository analyzer, ADR 0013; pure helpers in
+  `lib/repo-analysis.ts`; the detail page lists its tabs in one array: Report, Code map, Quests, Quiz, Review).
+  The create form has a GitHub / local-folder source switch with a per-run "Allow AI drafts" tick (off
+  by default) and shows the server's `ai_notice`; the stepper derives its steps from `source_kind`
+  (no Cloning for local) and tolerates unknown statuses such as `reviewing`. The Review tab (ADR 0015) is
+  `repo-review.tsx` (counts tables, filterable findings, limitations, roadmap, AI commentary panel and the
+  four document downloads); pure helpers with tests in `lib/repo-review.ts` (filter/sort/search, roadmap
+  grouping mirrored from the backend for display, download state, error mapping, file names). The review
+  is fetched once when the tab opens and never polled; all repository-derived text is plain text with no
+  links, and the downloads use `GET /api/repo-analyses/{id}/review/export` with the server's file name.
+  The code map explorer (ADR 0014) is `code-explorer.tsx` (tab bodies and states),
+  `code-explorer-parts.tsx` (XP bar, save status, node detail, outline, copy-and-paste panel) and
+  `code-map-canvas.tsx` (React Flow, loaded on demand with `React.lazy` so the report page does not
+  carry it). Its state lives in `lib/use-explorer.ts`, above the tabs: visited nodes are applied at
+  once and saved to the server after a pause as the full visited list (a failed save keeps them and
+  offers a retry); XP, level and quest steps are only ever read from the server. Pure helpers with
+  unit tests: `lib/code-map.ts` (index, collapsed groups with a hard cap of 300 drawn nodes, lifted
+  edges, layered layout, search and kind filters, node detail) and `lib/code-progress.ts` (XP
+  display, quest and quiz state, messages). The graph is fetched once and not polled.
 
 ### Library rules
 

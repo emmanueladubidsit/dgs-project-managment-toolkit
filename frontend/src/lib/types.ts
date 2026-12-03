@@ -432,7 +432,7 @@ export interface Connection {
 }
 export interface TrackerRefresh {
   file: string | null; milestones: number; tasks: number; updates: number; work_logs: number;
-  already_reflected: number; warnings: string[]; pending: number;
+  already_reflected: number; warnings: string[]; pending: number; new_commits: number; files_changed: number;
 }
 export interface ApproveEdits {
   title?: string; status?: string; progress?: number; milestone_id?: string | null; workstream_id?: string | null;
@@ -452,3 +452,111 @@ export interface CodeEvent {
 }
 export interface ClaudeSetup { token: string; extension_dir: string; hook_settings: Record<string, unknown>; mcp_command: string; claude_md: string }
 export interface ClaudeSettings { allow_outbound: boolean; allow_file_writes: boolean }
+
+// ---------------------------------------------------------------- repository analyzer (ADR 0013)
+export interface RepoAnalysisSummary {
+  id: string; url: string; owner: string; repo: string; commit_sha: string | null;
+  status: string; // queued | cloning | analysing | mapping | reviewing | drafting | done | failed — unknown values are tolerated
+  error: string | null; created_at: string; finished_at: string | null;
+  // ADR 0015. A local folder shows its display name only in lists (`source_label`); never the full path.
+  source_kind: RepoSourceKind | string; source_label: string | null;
+  review_status: "pending" | "ready" | "unavailable" | string; ai_consent: boolean;
+}
+export type RepoSourceKind = "github" | "local";
+export interface AiNotice {
+  allowed: boolean; mode: "off" | "disabled" | "manual" | "local" | "remote" | string;
+  host: string | null; remote: boolean; sends: string | null; message: string;
+}
+export type RepoCreateInput = { url: string } | { source: "local"; path: string; allow_ai: boolean };
+export interface RepoTreeNode { path: string; files: number; children?: RepoTreeNode[] }
+export interface RepoDependency { name: string; version: string; dev: boolean }
+export interface RepoManifest {
+  path: string; type: string; name?: string | null; version?: string | null; note?: string;
+  dependency_count?: number; dependencies: RepoDependency[]; dependencies_truncated?: boolean;
+  scripts?: string[]; entry_points?: string[];
+}
+export interface RepoLanguage { language: string; files: number; bytes: number; share_percent: number }
+export interface RepoFacts {
+  commit_sha?: string | null;
+  totals?: { files: number; bytes: number };
+  truncated?: { reason: string; note: string } | null;
+  secret_like_files_skipped?: number; symlinks_skipped?: number;
+  tree?: { folders: RepoTreeNode[]; root_files: string[] };
+  languages?: RepoLanguage[]; manifests?: RepoManifest[]; frameworks?: string[]; tools?: string[]; ci?: string[];
+  containers?: { dockerfiles: string[]; compose_files: string[] };
+  tests?: { folders: string[]; test_file_count: number };
+  docs?: { readme: string | null; other_documents: string[]; document_count: number };
+  licence?: { file: string; type: string } | null;
+  entry_points?: string[]; api_descriptions?: string[]; readme_excerpt?: string | null;
+}
+export type RepoSectionKey = "problem_statement" | "architecture_high_level" | "architecture_technical" | "adoption_integration";
+export type RepoSectionSource = "ai_draft" | "prompt_only" | "unavailable";
+export interface RepoSection { text: string; source: RepoSectionSource | string }
+export interface RepoHint { source: "rule"; rule: string; evidence: string; hint: string }
+export interface RepoPromptPack { system: string; user: string; prompt: string; expected_format: string }
+export interface RepoAnalysis extends RepoAnalysisSummary {
+  facts: RepoFacts; sections: Partial<Record<RepoSectionKey, RepoSection>>;
+  integration_hints: RepoHint[]; prompt_pack: RepoPromptPack | null;
+  local_path?: string | null; // detail view only
+  ai_notice?: AiNotice | null; // local runs only
+}
+
+// ---------------------------------------------------------------- repository review (ADR 0015)
+// Findings are rule-based. Every string comes from an untrusted repository: render as plain text only.
+export type ReviewSeverity = "critical" | "high" | "medium" | "low";
+export type ReviewCategory = "architecture" | "quality" | "security" | "operations";
+export type ReviewConfidence = "confirmed" | "approximate";
+export interface ReviewEvidence { path: string; line: number | null }
+export interface ReviewFinding {
+  id: string; rule_id: string; category: ReviewCategory | string; severity: ReviewSeverity | string;
+  title: string; explanation: string; evidence: ReviewEvidence[]; occurrences: number;
+  recommendation: string; confidence: ReviewConfidence | string;
+}
+export interface ReviewCommentary { status: string; text: string; source: string; label?: string }
+// The server owns the grouping (backend review/roadmap.py); the client only renders it.
+export interface RoadmapItem { id: string; title: string; severity: string; category: string }
+export interface RoadmapGroup { key: string; label: string; items: RoadmapItem[] }
+export interface ReviewRoadmap { note: string; groups: RoadmapGroup[] }
+export interface RepoReview {
+  version: number; generated_at: string;
+  summary: { total: number; by_severity: Record<string, number>; by_category: Record<string, number> };
+  findings: ReviewFinding[]; limitations: string[]; metrics: Record<string, unknown>;
+  method: { ai_allowed: boolean; ai_mode: string; ai_host: string | null; source_kind: string };
+  commentary: ReviewCommentary | null; roadmap: ReviewRoadmap;
+  source_kind: string; source_label: string | null; analysis_status: string;
+}
+
+// ---------------------------------------------------------------- code map and explorer (ADR 0014)
+// Every string here comes from an untrusted repository: render it as plain text only.
+export type CodeNodeKind = "folder" | "file" | "external" | "class" | "function" | "method";
+export interface CodeNode {
+  id: string; kind: CodeNodeKind; name: string; qname: string; path: string | null; parent: string | null;
+  language?: string; parsed?: boolean; is_test?: boolean; external?: boolean; data_layer?: boolean;
+  line_start?: number; line_end?: number; signature?: string; decorators?: string[]; route?: string | null;
+  bases?: string[]; doc?: string | null; role?: string | null; degree: number; explanation?: string;
+  uses?: string[]; used_by?: string[]; uses_count?: number; used_by_count?: number;
+}
+export type CodeEdgeKind = "imports" | "inherits" | "calls" | "tests_for";
+export interface CodeEdge { source: string; target: string; kind: CodeEdgeKind; approximate: boolean }
+export interface CodeQuestStep { node_id: string; instruction: string }
+export interface CodeQuest { id: string; title: string; summary: string; steps: CodeQuestStep[] }
+export interface CodeQuizQuestion { id: string; kind: string; prompt: string; choices: string[]; node_ids: string[] }
+export interface CodeAiItem { text: string; source: RepoSectionSource | string }
+export interface CodePromptPack { system: string; user: string; prompt: string; expected_format: string; node_ids?: string[] }
+export interface CodeAi { status?: string; items?: Record<string, CodeAiItem>; prompt_pack?: CodePromptPack | null }
+export interface CodeTruncation {
+  files?: boolean; symbols?: boolean; edges?: boolean; time?: boolean; walk?: boolean;
+  limits?: { files: number; symbols: number; edges: number; file_bytes: number };
+}
+export interface CodeGraph {
+  status: "ready" | "unavailable" | string; reason: string | null;
+  nodes: CodeNode[]; edges: CodeEdge[]; stats: Record<string, unknown>; truncated: CodeTruncation | null;
+  quests: CodeQuest[]; quiz: CodeQuizQuestion[]; ai: CodeAi | null;
+}
+export interface ExplorerProgress {
+  visited: string[]; quest_steps: Record<string, number[]>;
+  quiz_results: Record<string, { choice: number; correct: boolean }>;
+  xp: number; level: number; next_level_xp: number; quests_completed: string[];
+  breakdown: { nodes: number; quest_steps: number; quests: number; quiz: number };
+}
+export interface QuizAnswerResult { correct: boolean; explanation: string; already_answered: boolean; scored: boolean }

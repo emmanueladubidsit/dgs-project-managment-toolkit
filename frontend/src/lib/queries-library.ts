@@ -4,10 +4,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, errorMessage } from "./api";
 import { useAction } from "./queries";
+import { isActive, pollInterval } from "./repo-analysis";
 import type {
+  CodeGraph, ExplorerProgress, QuizAnswerResult,
   AddedProject, ApproveEdits, BatchResult, ClaudeSettings, Discovery, ProjectsFolder, TrackerRefresh,
   ClaudeSetup, CodeEvent, Connection, Adoption, CategoryTemplate, DocumentRoot, KnowledgeDetail, KnowledgeItem, KnowledgeVersion, MethodologyDetail,
-  MethodologySummary, ProjectDeliverable, ProjectDocument, ScannedFile, SearchHit, Suggestion, VoiceNote, VoiceStatus,
+  MethodologySummary, ProjectDeliverable, RepoAnalysis, RepoAnalysisSummary, RepoCreateInput, RepoReview, ProjectDocument, ScannedFile, SearchHit, Suggestion, VoiceNote, VoiceStatus,
 } from "./types";
 
 type Q = Record<string, string | boolean | string[] | undefined>;
@@ -178,9 +180,15 @@ export const useSaveEventAsUpdate = () =>
 export const useRefreshTracker = (projectId: string) =>
   useAction(() => api<TrackerRefresh>(`/projects/${projectId}/tracker/refresh`, { method: "POST" }), {
     success: (r) => {
-      if (!r.file) return "No tracker file found in this project's folder.";
+      const code = [
+        r.new_commits ? `${r.new_commits} new commit(s)` : "",
+        r.files_changed ? `${r.files_changed} edited file(s)` : "",
+      ].filter(Boolean).join(", ");
       const n = r.milestones + r.tasks + r.updates + r.work_logs;
-      return n ? `Tracker read: ${n} new item(s) to review.` : "Tracker read: nothing new since the last refresh.";
+      const tracker = !r.file
+        ? "no tracker file found"
+        : n ? `${n} new tracker item(s) to review` : "tracker file unchanged";
+      return `Code: ${code || "no new changes"}. Tracker: ${tracker}.`;
     },
   });
 export const useApproveBatch = () =>
@@ -212,3 +220,78 @@ export const useClaudeSetup = () => useQuery({ queryKey: ["claude-setup"], query
 export const usePrivacyNames = () => useQuery({ queryKey: ["privacy-names"], queryFn: () => api<{ name: string; replacement: string }[]>("/privacy/names") });
 export const useSavePrivacyNames = () =>
   useAction((body: { name: string; replacement: string }[]) => api<unknown>("/privacy/names", { method: "PUT", body }), { success: "Privacy rules saved." });
+
+// ---------------------------------------------------------------- repository analyzer (ADR 0013)
+export const useRepoAnalyses = () =>
+  useQuery({
+    queryKey: ["repo-analyses"],
+    queryFn: () => api<RepoAnalysisSummary[]>("/repo-analyses"),
+    // keep the list's status chips fresh while anything is still running
+    refetchInterval: (q) => (q.state.data?.some((a) => isActive(a.status)) ? 3000 : false),
+  });
+export const useRepoAnalysis = (id: string) =>
+  useQuery({
+    queryKey: ["repo-analysis", id],
+    queryFn: () => api<RepoAnalysis>(`/repo-analyses/${id}`),
+    enabled: !!id,
+    refetchInterval: (q) => pollInterval(q.state.data?.status),
+  });
+export const useCreateRepoAnalysis = () =>
+  useAction((body: RepoCreateInput) => api<RepoAnalysis>("/repo-analyses", { method: "POST", body }),
+    { success: "Analysis started.", silent: true });
+/** The review is fetched only when its tab is first opened (`enabled`), and never polled. */
+export const useRepoReview = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: ["repo-review", id],
+    queryFn: () => api<RepoReview>(`/repo-analyses/${id}/review`),
+    enabled: enabled && !!id,
+    refetchOnWindowFocus: false,
+  });
+export const useDeleteRepoAnalysis = () =>
+  useAction((id: string) => api<void>(`/repo-analyses/${id}`, { method: "DELETE" }),
+    { success: "Analysis deleted.", silent: true });
+export const usePasteRepoAnswer = (id: string) =>
+  useAction((manual_response: string) =>
+    api<RepoAnalysis>(`/repo-analyses/${id}/paste`, { method: "POST", body: { manual_response } }),
+    { success: "Answer recorded as an AI draft awaiting review.", silent: true });
+
+// ---------------------------------------------------------------- code map explorer (ADR 0014)
+// The graph is large and does not change while you look at it, so it is fetched once and never polled.
+export const repoGraphKey = (id: string) => ["repo-graph", id] as const;
+export const repoProgressKey = (id: string) => ["repo-progress", id] as const;
+
+export const useRepoGraph = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: repoGraphKey(id),
+    queryFn: () => api<CodeGraph>(`/repo-analyses/${id}/graph`),
+    enabled: enabled && !!id,
+    staleTime: Infinity, refetchOnWindowFocus: false, refetchInterval: false, retry: false,
+  });
+export const useRepoProgress = (id: string, enabled = true) =>
+  useQuery({
+    queryKey: repoProgressKey(id),
+    queryFn: () => api<ExplorerProgress>(`/repo-analyses/${id}/progress`),
+    enabled: enabled && !!id,
+    staleTime: Infinity, refetchOnWindowFocus: false, refetchInterval: false, retry: false,
+  });
+/** Replaces the saved visited list. The server answers with XP, level and quest steps; the cache keeps that view. */
+export const useSaveRepoProgress = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (visited: string[]) =>
+      api<ExplorerProgress>(`/repo-analyses/${id}/progress`, { method: "PUT", body: { visited } }),
+    onSuccess: (data) => qc.setQueryData(repoProgressKey(id), data),
+  });
+};
+export const useAnswerQuiz = (id: string) => {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ qid, choice }: { qid: string; choice: number }) =>
+      api<QuizAnswerResult>(`/repo-analyses/${id}/quiz/${encodeURIComponent(qid)}/answer`, { method: "POST", body: { choice } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: repoProgressKey(id) }), // XP is recomputed on the server
+  });
+};
+export const usePasteExplanations = (id: string) =>
+  useAction((manual_response: string) =>
+    api<{ ai: unknown }>(`/repo-analyses/${id}/explanations/paste`, { method: "POST", body: { manual_response } }),
+    { success: "Explanations recorded as AI drafts awaiting review.", silent: true });

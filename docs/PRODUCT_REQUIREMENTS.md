@@ -1,6 +1,6 @@
 # Product requirements
 
-The full product brief is [`prompt.md`](../prompt.md). This document summarises the vision, the
+The full product brief is split under [`.claude/vision/`](../.claude/vision/README.md) (the original is archived at `.claude/history/archive/prompt.md.pre-split`). This document summarises the vision, the
 MVP scope and the **verified** status of each acceptance criterion.
 
 ## Vision
@@ -49,6 +49,32 @@ Multi-user support is a future consideration, not an MVP requirement.
 - ✅ Application starts · ✅ persistent database · ✅ frontend communicates with backend ·
   ✅ errors handled with clear messages · ✅ useful empty states · ✅ navigation works ·
   ✅ usable without an AI key · ✅ tested.
+
+## Repository analyzer (post-MVP addition)
+
+Decisions: [ADR 0013](DECISIONS/0013-github-repository-analyzer.md),
+[0014](DECISIONS/0014-repository-code-map-and-explorer.md),
+[0015](DECISIONS/0015-local-repository-review-and-review-documents.md). Nothing below is Accepted.
+"Tests" means the automated suite on 3 December 2026 (backend 2,108, frontend 148); "Smoke" means the
+one-off live smoke test that day (AI off, throwaway database); "Browser" means a headless
+Chromium check against the real API the same day. Migrations 0007–0010 are applied to the owner's
+database.
+
+| Capability | Verification |
+| --- | --- |
+| Public github.com links only; hardened shallow clone | Verified by tests; real clone of octocat/Hello-World verified by live smoke test |
+| Rule-based facts and findings (architecture, quality, security, operations; offline dependency hygiene; no overall score; code never executed) | Verified by tests; verified by live smoke test (local review of this repository) |
+| Code map with tree-sitter (Python, JS/TS, Go, Java), quests, quiz, server-side XP | Verified by tests; verified by live smoke test (graph, quests, quiz; XP cannot be forged) |
+| Word, PowerPoint, PDF and Markdown review documents, Confidential for local sources | Verified by tests; verified by live smoke test (files reopened with python-docx/python-pptx) |
+| Host/Origin/content-type guards, now on the whole API (owner decision; documented exemptions for extension, voice and Claude event routes) | Verified by tests; forged Host/text/plain/foreign Origin rejected on the running API; real hook run and real extension not verified |
+| AI narrative (Off / connected / copy-and-paste), opt-in per run | Verified by tests with fakes; not verified against a real model |
+| Explorer UI (React Flow) in a browser | Verified in a real browser (headless) — Browser check; screen reader, dark theme/contrast not verified; two open visual issues (minimap overlap and no re-fit after expanding; detail panel omits edges lifted onto collapsed folders) |
+| Documents opened in Word or PowerPoint | Not verified (Word file validity checked in the Browser check only, not in Office) |
+| Dockerised web container | Verified up and serving /repo-analyzer (200) with API proxy working; Dockerised API container not used |
+| `make e2e`, large-repository performance | Not verified |
+
+Known gap: there is still no authentication; same-machine programs and browser extensions with host
+permission can call the API.
 
 ## Assumptions made
 

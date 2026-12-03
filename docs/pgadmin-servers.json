@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "DGS Workspace (Docker, port 5433)",
+      "Group": "Servers",
+      "Host": "localhost",
+      "Port": 5433,
+      "MaintenanceDB": "dgs_workspace",
+      "Username": "dgs",
+      "SSLMode": "prefer",
+      "Comment": "DGS Engineering Workspace data. Local development password: dgs_local_dev (from docker-compose.yml). Test database dgs_workspace_test is wiped by the test suite."
+    }
+  }
+}

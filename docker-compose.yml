@@ -18,5 +18,36 @@ services:
       timeout: 3s
       retries: 10
 
+  api:
+    build: ./backend
+    container_name: dgs-workspace-api
+    restart: unless-stopped
+    # Opt-in: the API normally runs on the Mac (make api) so it can read your project folders.
+    profiles: ["container-api"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-dgs}:${POSTGRES_PASSWORD:-dgs_local_dev}@db:5432/${POSTGRES_DB:-dgs_workspace}
+      CORS_ORIGINS: http://localhost:3010,http://127.0.0.1:3010
+      # Repository analyzer Host check: the web container may reach this one as `api`.
+      ALLOWED_HOSTS: localhost,127.0.0.1,[::1],host.docker.internal,api
+    ports:
+      # Localhost only (no authentication yet).
+      - "127.0.0.1:8010:8010"
+    volumes:
+      - dgs_data:/app/data
+
+  web:
+    build:
+      context: ./frontend
+      args:
+        API_ORIGIN: ${API_ORIGIN:-http://host.docker.internal:8010}
+    container_name: dgs-workspace-web
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3010:3010"
+
 volumes:
   dgs_pgdata:
+  dgs_data:

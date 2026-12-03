@@ -189,7 +189,111 @@ path, **Preview** the new file or the before/after, then **Write file**. Writing
 allowed in Administration, and only works inside the project's connected folder. Nothing else
 from the chat is stored.
 
-## 14. Administration
+## 14. Repository analyzer
+
+**Repository analyzer** (Knowledge group) turns a public GitHub link into a report.
+
+1. Paste a link in the form `https://github.com/owner/repository` and choose **Analyse repository**.
+   Private repositories, other hosts, branches and paths are refused. The page checks the shape of the
+   link as a convenience; the server makes the final decision and its message is shown if it refuses
+   (for example while another analysis is running, or if the analyzer is switched off).
+2. Open the analysis from the history list. A progress line (queued, fetching, analysing, drafting, done
+   or failed) updates by itself while it runs. A failure shows a short, safe reason.
+3. The **Report** tab shows the commit analysed, folder structure (use the arrow keys, Enter to open or
+   close folders), languages, frameworks, a searchable dependency table, CI, containers, tests,
+   documentation, licence, entry points and **Rule-based** integration hints. A notice appears if the
+   repository was too large and only part was examined.
+4. The four written sections (problem statement, high-level architecture, technical architecture,
+   adoption and integration) are labelled by source. **AI draft — awaiting review** is a draft to check,
+   not a fact. **Prompt ready — paste the answer** (Copy and paste mode): choose **Copy prompt**, run it in your
+   chat tool, paste the JSON answer into the box and choose **Use this answer**. **Not available — AI is off**
+   links to Administration, where AI can be switched on; analyse the repository again afterwards.
+5. **Delete** removes a stored analysis (not allowed while it is running).
+
+Repository text is untrusted: it is shown as plain text and nothing in it is run. Excerpts leave this
+machine only if you have chosen a remote AI service.
+
+### Explore the code: Code map, Quests and Quiz
+
+When the analysis is done, three more tabs sit beside **Report**. They are loaded only when you open
+one. If an analysis was made before the code map existed, or the map could not be built, the tab says
+so and gives the reason; analyse the repository again to get a map.
+
+**Code map.** Folders, files and classes are drawn as boxes and start collapsed; use the arrow button
+on a box to open it. At most about 300 boxes are drawn at once, with a “N more” box where there are
+more, so large repositories stay readable. Drag to pan, scroll or use the controls to zoom, and use the
+small overview to jump around. Links are drawn by type: **imports**, **inherits from**, **calls** and
+**tests** (see the **Legend**). Links marked **approximate** (dashed) are matched by name only, so they
+can be wrong; calls are always approximate. Search by name to jump to a box, and untick a kind to hide it.
+
+- **Fog of war.** Boxes you have not opened are muted, dashed and labelled **Unexplored**. Opening a box
+  (click it, press Enter, or choose it from search, a link or a quest) marks it **Explored**. The label
+  and icon carry the state, not colour alone. Your visits are saved on the server after a short pause,
+  so they survive a reload; if saving fails you see why and can choose **Retry saving**, and nothing you
+  opened is lost meanwhile.
+- **Detail panel.** Shows the kind, name, file and lines, signature, route, decorators, base classes, a
+  rule-based explanation, and who **uses** it and what it **uses** (choose a name to jump there). The AI
+  explanation is labelled **AI draft — awaiting review**, **Prompt ready** or **Not available**. In
+  Copy and paste mode, copy the prompt above the map, run it in your chat tool and paste the answer back.
+- **XP and levels.** You earn XP for opening boxes, finishing quest steps and quests, and answering quiz
+  questions correctly first time. The server works out XP, level and quest progress; the page only shows
+  them. Gains are announced politely to screen readers and animated only if your system does not ask for
+  reduced motion.
+- **Outline.** Choose **Outline** instead of **Map** for the same graph as a list you can walk with the
+  keyboard (Tab, Enter) and read with a screen reader. Selection is shared with the map.
+
+**Quests.** Short guided routes generated from the map (find the entry point, follow a request to the
+data layer, meet the core classes, see how it is tested). A step is done when you open its box; choose
+**Show on map** to go there. If the map cannot support a quest it is left out, and the tab says so when
+none could be made.
+
+**Quiz.** One question at a time with four answers, generated from the map (no AI involved). Submit to
+see whether you were right and why. Only your first answer to a question scores; trying again shows the
+result but earns nothing. A running score is shown, and a summary at the end.
+
+**Privacy.** Names, signatures and first documentation lines leave this machine only if you have chosen
+a remote AI service to write explanations; in Copy and paste mode they leave only when you paste the
+prompt into your own tool. Function bodies and whole files are never stored or sent.
+
+### Review a repository you have cloned (local folder, private repositories)
+
+Use this for a repository on your own computer, including a private one. No GitHub token is needed
+and nothing is cloned or copied: the folder is read in place and never changed or run.
+
+1. On **Repository analyzer**, choose **Local folder** under **Source**, enter the full path of the folder
+   and choose **Review folder**. The server refuses `/`, your home folder itself, system areas and anything
+   that is not a readable folder; its reason is shown under the form. Symlinks are not followed and
+   secret-looking files (such as `.env` and keys) are listed by name but never opened.
+2. **Allow AI drafts for this run** is off by default. Off: no AI is used and the rest of the review is
+   unchanged. On: names, signatures and first documentation lines — never code — go to the configured AI
+   service. After you start the run a notice names the service that would receive them; a remote service
+   gets a stronger warning. The notice stays at the top of the analysis page.
+3. The history shows a **Local** badge and the folder's name only. The analysis page shows the full path
+   (with a **Copy** button) and the note that it describes a private repository, so exports are marked
+   Confidential. A local run has no fetching step; it shows queued, analysing, mapping, reviewing,
+   drafting and done.
+4. When the analysis is done, open the **Review** tab (it is loaded only then, and not refreshed by itself).
+   It shows counts by severity and by category (there is **no overall score or grade**, so a serious issue
+   cannot be averaged away), a list of findings you can filter by severity, category and confidence and
+   search, and a **prioritised roadmap** (essential for release, important, desirable, post-release).
+   Open a finding to see the rule, explanation, recommendation and `file:line` evidence (with a copy button;
+   paths are plain text, never links). **Confirmed by rule** is a certain match; **Approximate — verify**
+   is a heuristic a person should check. The roadmap is a proposal for you as the reviewer, not a decision.
+5. **What this review did not check** is shown at the top of the tab. It is a static review: nothing in the
+   repository is executed (no tests, linters, builds or scripts), no vulnerability or advisory lookup is
+   made, call and inheritance links are approximate, test coverage is judged by file naming only, secret
+   hits show location and type but never the value, and it states whether AI was used. No findings does
+   not mean no problems.
+6. If AI drafts were allowed and a service is connected, an **AI commentary — not findings — awaiting
+   review** panel may appear. It adds no findings and changes no counts.
+7. **Download** the review as Word (.docx), PowerPoint (.pptx), PDF or Markdown from the Review tab or the
+   **Download review** menu at the top. The buttons stay disabled, with the reason shown, until the
+   analysis is done and the review is ready. Documents contain no source code and no secret values, name
+   the commit (or the snapshot date), and for a local folder are marked **Confidential — describes a
+   private repository** and contain file paths from the repository, so share them with care. The file is
+   named after the folder (`<name>-repository-review.<ext>`), never its full path.
+
+## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and
 the projects folder.
