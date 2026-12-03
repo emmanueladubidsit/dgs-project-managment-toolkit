@@ -129,6 +129,32 @@ permissive; none was audited beyond licence, version and lock-file hashes.
   the delimiter inside the text is neutralised. This reduces, but cannot remove, prompt-injection
   risk in the downstream tool.
 
+## Design systems: untrusted Markdown (ADR 0017, slice 2a)
+
+The pasted design-system Markdown is **untrusted input** that will later feed generated CSS, HTML and Word
+files. Slice 2a only parses and stores it; the controls that matter for later slices are already in place.
+
+- **Allow-lists, not escaping.** The parser (`backend/app/services/design_system/`) never copies text from the
+  Markdown into a theme value. Colours are re-built from a matched hex, `rgb()` or `hsl()` literal as `#rrggbb(aa)`
+  (or a whole-value name from a 25-word set, never picked out of prose); lengths are numbers in a fixed unit
+  list (`px`, `rem`, `em`, `pt`) with range checks; font names must match `[A-Za-z0-9][A-Za-z0-9 -]*` (a value
+  containing `;`, braces, angle brackets, backslash, `@`, `url(` or `javascript` is refused whole); shadows are
+  rebuilt from numbers and a validated colour. Display names for extra colours are reduced to letters, digits,
+  spaces and hyphens. No quote, semicolon, brace, `url()`, HTML or `style` text can reach a stored value.
+- **Stored verbatim, never executed.** `source_markdown` is kept as written (for re-reading and re-parsing) and
+  must be rendered as text. The reader never evaluates, fetches or follows anything in it (links are reduced to
+  their text, HTML tags are stripped from the lines it reads).
+- **Limits.** 200 KB of UTF-8 (`413`), no NUL or unencodable text (`422`); the reader reads at most 6,000
+  lines, 600 characters per line and 4,000 entries, with bounded regular expressions. Tests run 20,000-line,
+  150,000-character-line, brace-bomb, binary-junk and 3,000-deep nesting inputs and a seeded fuzz loop, and check that every
+  stored string passes the allow-list and that no message contains markup.
+- **Report text.** Warning messages are fixed sentences; any name in them is first reduced to the safe
+  character set. The interface should still render them as text.
+- **No network, no AI.** Parsing is local and deterministic. Nothing in this slice leaves the machine.
+- **Residual risk.** A hostile Markdown can still choose among valid values (for example a low-contrast
+  palette); the report flags contrast, but a person must review a theme before using it. The later renderers
+  (slices 2b and 2c) must keep treating `theme` values as untrusted and re-check them at the point of output.
+
 ## Known gaps
 
 - No authentication or authorisation (by design for the single-user MVP).

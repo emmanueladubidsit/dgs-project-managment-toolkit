@@ -98,6 +98,26 @@ word for word, audio deleted after transcription, no temporary files left.
   Origin or Host, with non-multipart bodies, on the other routes, and when the declared body is
   oversized.
 
+## Design systems (`test_design_system.py`, fixtures in `design_system_samples.py`)
+
+- Colour reading (hex 3/4/6/8, `rgb()`, `hsl()`, invalid forms, names only as a whole value) and the WCAG
+  contrast maths against known ratios (21:1, #767676 on white 4.54, #777777 4.48, blue on white 8.59).
+- Realistic LLM-style Markdown written inline: a table-based palette with type scale, a CSS-variable block with
+  a dark selector, a JSON token block, a YAML-like block with a dark section, prose with bullets and a dark
+  heading, a light/dark table, a numbered-heading document with bold labels and semicolon lines, and a sparse
+  one. Asserted: role mapping by synonym, stated vs default marking, 1-based line numbers, unit
+  normalisation, range drops, alternative shades, first-stated-wins, coverage counts, warnings and the contrast table.
+- Hostile input: CSS injection, `url(javascript:...)`, `</style><script>`, event-handler HTML, quotes and
+  semicolons in fonts, huge and pathological inputs (time-bounded), binary junk, deep nesting, and a seeded
+  random fuzz loop. A recursive check asserts every stored string passes the allow-list.
+- API: preview stores nothing, keep/get/list/theme/report, rename keeps the theme, a Markdown change re-parses,
+  delete then 404, the 200 KB limit (including multi-byte text), blank, NUL and lone-surrogate input, and the
+  request guard (415 and 403 on `/preview`).
+- Migration 0011: the model matches the migration (`alembic check`), downgrade removes the table, upgrade
+  recreates it with the expected column types. Tests use `dgs_workspace_test` only.
+- **Not covered:** the parser has not been run on the owner's own design systems; real-world Markdown may read
+  worse than the samples. The WCAG ratios match the specification's formula, not a second tool.
+
 ## Frontend (`frontend/src/**/*.test.tsx`)
 
 British date formatting and local-date parsing; status/priority badges and their accessible

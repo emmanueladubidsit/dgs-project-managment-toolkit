@@ -102,6 +102,13 @@ Then open **http://localhost:3010**.
   or paste an image, read its text locally (bundled OCR, no network) or with your AI service's vision
   (opt-in, confirmed if remote), add your thoughts and build a prompt from a template. Nothing is
   stored ([ADR 0016](docs/DECISIONS/0016-image-to-prompt.md)).
+- **Design systems** *(slice 2a of ADR 0017: backend and the token-preview page; documents are later slices; page not yet checked against the live API)* —
+  paste a design system as Markdown and a local, rule-based reader (no AI, no network) returns a theme
+  (colours by role with an optional dark set, fonts, type scale, spacing, radii, shadows, breakpoints,
+  component rules) with the source line of every value, a note of what was defaulted, and a report of
+  WCAG contrast, unlikely-to-be-installed fonts and values it could not read. Preview stores nothing; Keep
+  saves; delete at any time. Needs migration 0011 (`make migrate`, owner applies)
+  ([ADR 0017](docs/DECISIONS/0017-design-system-document-builder.md)).
 - **Privacy** — named individuals are masked as roles and secrets redacted in Claude reports,
   commit messages, AI prompts and exports.
 - **Global search** (⌘K / Ctrl+K) across projects, tasks, knowledge, methodologies, documents,

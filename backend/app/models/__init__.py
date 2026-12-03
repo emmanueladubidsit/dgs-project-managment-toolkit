@@ -1,4 +1,5 @@
 from app.models.connection import CodeEvent, ProjectConnection, TrackerEntry
+from app.models.design_system import DesignSystem
 from app.models.documents import DocumentRoot, DocumentTaskLink, ProjectDocument
 from app.models.knowledge import (
     KnowledgeItem,
@@ -27,6 +28,7 @@ __all__ = [
     "AIInteraction",
     "CodeEvent",
     "DeliverableDefinition",
+    "DesignSystem",
     "DocumentRoot",
     "DocumentTaskLink",
     "KnowledgeItem",

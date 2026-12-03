@@ -19,6 +19,55 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 3 December 2026 (late night) — design systems, slice 2a verified live (ADR 0017)
+
+- **Applied:** migration 0011 (`design_systems`) to the real database after `make backup`
+  (`backups/workspace-2026-12-03-1840.dump`); existing data unchanged (4 projects, 161 tasks). API restarted
+  and `web` rebuilt.
+- **Verified live in a real browser:** pasting a sample design system read 14 stated and 71 default values
+  (16%); nothing was stored after the preview; Keep stored exactly one record; no console or network
+  errors. The test record was deleted afterwards through the API.
+- **Not verified:** the parser on the owner's own design systems; the saved-list rename, edit and delete
+  controls in a browser; screen readers; `make e2e`.
+
+### 3 December 2026 (late night) — design systems, slice 2a backend (ADR 0017)
+
+- **Implemented (backend only; no frontend, page spec, components, renderers or documents yet):**
+  additive migration 0011 (`design_systems`: id, name, `source_markdown`, `theme` JSONB, `report` JSONB,
+  timestamps; revision `b5e7a9c1d046`, after `a4d6f8b2c035`) and model; deterministic parser in
+  `backend/app/services/design_system/` (`reader.py` headings, tables, bullets, `name: value` lines and fenced
+  CSS/JSON/YAML blocks; `parser.py` role synonyms, type styles, spacing, radii, shadows, breakpoints, content
+  width and component rules; `colour.py`, `values.py` allow-listed readers; `contrast.py` WCAG; `defaults.py`;
+  `theme.py`; `report.py`); API `/api/design-systems` (`preview`, create, list, get, `/theme`, `/report`,
+  patch with re-parse, delete) registered in `main.py`. Exact response shapes are in `docs/API_DESIGN.md`.
+  No new dependency.
+- **Verified:** `uv run pytest` 2370 passed (121 in `test_design_system.py`) against `dgs_workspace_test`;
+  `ruff check` and `ruff format --check` clean; frontend `npm test` (162), `npm run lint` and
+  `npm run typecheck` still pass (no frontend file was changed). Tests cover role mapping, stated vs
+  default marking, line numbers, unit normalisation, WCAG values, eight Markdown styles, hostile and fuzzed
+  input (every stored string is checked against the allow-list), the API including preview-stores-nothing
+  and the 200 KB limit, and migration 0011 up and down (`alembic check` clean).
+- **Not verified:** the parser on the owner's real design systems (it is rule-based and will misread some
+  phrasing; the report says what it could not read); the migration against the real `dgs_workspace`
+  database (the owner applies it with `make migrate`); the contrast ratios against a second tool beyond
+  known WCAG examples; the frontend, `make e2e`, and anything in slices 2b and 2c.
+- **Frontend (slice 2a, added later the same day):** `/design-systems` page (nav item in Knowledge, Palette
+  icon): paste area with a live 200 KB check, **Read design system** (`POST /preview`, stores nothing), token
+  preview (coverage text and bars, colour swatches with stated/default badges and source lines, font
+  samples, type scale, spacing, radii, shadows, breakpoints, component rules, AA/AAA contrast table,
+  warnings), **Keep** (`POST`) and **Discard**, a `beforeunload` warning for an unkept paste, and a saved
+  list with open, rename, edit-Markdown-with-preview (`PATCH`) and delete with confirmation. Files:
+  `lib/design-system.ts`, `components/design-systems.tsx`, `components/design-system-preview.tsx`,
+  `app/design-systems/page.tsx`, `app-shell.tsx`. Font families and colours reach `style` only through
+  allow-list helpers; all text is rendered as React text. No new dependency.
+- **Frontend verified:** `npx vitest run` 182 passed (20 new in `design-systems.test.tsx`, all using a mocked
+  API), `npx eslint src` and `npx tsc --noEmit` clean. **Not verified:** the page against the live API
+  (migration 0011 not yet applied), a real browser or `make e2e`, screen-reader behaviour, and that the
+  `beforeunload` prompt does not cover in-app navigation links.
+- **Open:** ADR 0017 is "In progress (slice 2a)". The token preview page is built (see Frontend above); the
+  owner's review point comes after it. `DELETE` takes no `confirm` parameter (the interface is to confirm,
+  stating what goes with the design system) which differs from some older delete routes.
+
 ### 3 December 2026 (night) — image to prompt, backend (ADR 0016)
 
 - **Implemented (backend only; the interface is a separate piece of work):** `/api/image-prompt`

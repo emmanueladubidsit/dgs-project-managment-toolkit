@@ -310,6 +310,25 @@ Custom) and copy the result into the AI tool you use.
   Always read the text before pasting it elsewhere; images can hold other people's data.
 - Nothing is saved: the image and text are not stored, so copy your prompt before leaving the page.
 
+## 14b. Design systems
+
+Open **Design systems** (Knowledge group) to turn a design system written as Markdown into a theme you can
+check. A local, rule-based reader (no AI, no network) does the reading.
+
+1. Give it a name, paste the Markdown (up to 200 KB) and choose **Read design system**. Nothing is saved yet.
+2. Check the preview: a coverage summary (how many values were stated and how many are defaults, with a bar
+   and percentages), colour swatches with their values, fonts shown as sample text, the type scale, spacing,
+   radii, shadows, breakpoints, component rules, a contrast table (AA and AAA pass or fail) and warnings
+   with the source line. Every value is labelled **stated** (with its line) or **default**; a default
+   is a neutral built-in value used where your text was silent.
+3. Choose **Keep** to save it, or **Discard** to clear the paste and store nothing. The browser warns you
+   if you leave the page with text you have not kept.
+4. Under **Saved design systems** you can open one, rename it, edit its Markdown (you see the new preview
+   before choosing **Save changes**) and **Delete** it at any time after a confirmation. Documents built
+   from a design system (a later part of this feature) keep a frozen copy of the theme they last used.
+
+If a font is not likely to be installed, the report says so; the preview falls back to a generic font.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

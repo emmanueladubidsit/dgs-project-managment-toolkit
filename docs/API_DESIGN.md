@@ -227,6 +227,137 @@ first attempt. Level = 1 + floor(sqrt(XP / 50)); level *n*+1 begins at 50 × *n*
 | `GET` | `/api/privacy/names` | Get Names |
 | `PUT` | `/api/privacy/names` | Put Names |
 
+## Design systems (ADR 0017, slice 2a)
+
+Paste a design system as Markdown; a deterministic reader (no AI) returns a **theme** (allow-listed
+tokens) and a **report**. `POST /preview` stores nothing (the owner's Discard); `POST /` is Keep. Errors use
+the standard shape. The request guard applies (JSON bodies only).
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `POST` | `/api/design-systems/preview` | `{ name?, markdown }` | `200 { theme, report }`; nothing stored |
+| `POST` | `/api/design-systems` | `{ name, markdown }` | `201` full record |
+| `GET` | `/api/design-systems` | | `200 [summary]`, most recently updated first |
+| `GET` | `/api/design-systems/{id}` | | full record |
+| `GET` | `/api/design-systems/{id}/theme` | | the theme object itself |
+| `GET` | `/api/design-systems/{id}/report` | | the report object itself |
+| `PATCH` | `/api/design-systems/{id}` | `{ name?, markdown? }` | full record; the theme and report are re-parsed only when `markdown` changes |
+| `DELETE` | `/api/design-systems/{id}` | | `204`; allowed at any time, no `confirm` parameter (the interface confirms) |
+
+Limits and errors: `markdown` must be non-blank, at most **200 KB of UTF-8** (`413 markdown_too_large`,
+message names the limit), without NUL characters or unencodable text (`422 invalid_markdown`); `name` 1 to
+120 characters after trimming (`422 validation_error`); unknown id `404 not_found`; malformed id `422`.
+
+**Full record** (create, get, patch): `{ id, name, source_markdown, theme, report, created_at, updated_at }`.
+**Summary** (list; no Markdown, theme or report bodies): `{ id, name, created_at, updated_at, counts: {
+stated, default, warnings, extra_colours, has_dark } }`.
+
+### Token
+
+Every leaf of the theme is a token: `{ value, source, line, note? }`.
+
+- `source` is `"stated"` (read from the Markdown; `line` is the 1-based source line) or `"default"` (a neutral
+  built-in value; `line` is `null`). A default is never presented as stated.
+- `note` (optional, plain text) explains a conversion or an assumption, for example `Converted from 2.5rem
+  (base 16 px).`, `No unit stated; px assumed.`, `An alternative shade was used for this role.`
+- Font tokens also carry `stack` (up to 5 family names) and `generic` (`sans-serif`, `serif` or `monospace`).
+- Units after normalising: lengths in **px** (rem and em x 16, pt x 4/3, a bare number is taken as px and
+  says so in `note`), `line_heights` unitless ratios, `letter_spacing` in **em**, `weights` integers 100 to 900.
+- Every string value is allow-listed: colours `#rrggbb` or `#rrggbbaa` (lower case); font names letters, digits,
+  spaces and hyphens; shadows `[inset ]Xpx Ypx Blurpx Spreadpx #colour` joined by `, `. No quote, semicolon,
+  brace, angle bracket, `url()` or free text from the Markdown is stored in a value.
+
+### Theme
+
+```json
+{
+  "version": 1,
+  "colors": {
+    "light": { "<role>": Token },
+    "dark": null,
+    "extra": [ { "name": "Teal 500", "value": "#00897b", "mode": "light", "source": "stated", "line": 19, "note?": "..." } ]
+  },
+  "typography": {
+    "fonts":          { "heading": Token, "body": Token, "mono": Token },
+    "sizes":          { "<style>": Token },
+    "weights":        { "<style>": Token },
+    "weight_scale":   { "regular": Token, "medium": Token, "semibold": Token, "bold": Token },
+    "line_heights":   { "<style>": Token },
+    "letter_spacing": { "<style>": Token }
+  },
+  "spacing":       { "<name>": Token },
+  "radii":         { "<name>": Token },
+  "border_widths": { "<name>": Token },
+  "shadows":       { "<name>": Token },
+  "breakpoints":   { "<name>": Token },
+  "content_width": Token,
+  "components": {
+    "button": { "height": Token, "padding_x": Token, "padding_y": Token, "radius": Token },
+    "input":  { "border_color": Token, "border_width": Token, "height": Token, "radius": Token },
+    "table":  { "striped": Token },
+    "modal":  { "width": Token, "radius": Token }
+  }
+}
+```
+
+- `<role>` is always all twelve: `primary`, `secondary`, `accent`, `background`, `surface`, `text`,
+  `muted_text`, `border`, `success`, `warning`, `danger`, `info`.
+- `colors.dark` is `null` unless the text states a dark set (a heading, label, `Dark` table column, CSS
+  selector or key path containing "dark"). When present it also has all twelve roles; roles the text did not
+  state are neutral dark defaults (`source: "default"`, with a note).
+- `colors.extra` holds named colours with no role, and alternatives that lost to a better match for a role
+  (`mode` is `light` or `dark`; at most 40; `name` is limited to letters, digits, spaces and hyphens).
+- `<style>` is always all ten: `display`, `h1` to `h6`, `body`, `small`, `caption`. `weight_scale` values are
+  numbers, `fonts.*.value` a family name, `components.table.striped.value` a boolean.
+- `spacing`, `radii`, `border_widths`, `shadows` and `breakpoints` are **free-named**: if the Markdown states
+  any entry of a group, only the stated entries are returned for it (keys are lower-case slugs such as `md`,
+  `4`, `step-1`, `default`); if it states none, the built-in defaults are returned, all marked `default`.
+  A radius of `9999` means fully rounded. Default keys: spacing `xs sm md lg xl 2xl` (4 to 48), radii
+  `sm md lg full`, border widths `thin medium thick`, shadows `sm md lg`, breakpoints `sm md lg xl`
+  (640 768 1024 1280); content width 1200. Fonts default to Arial (headings, body) and Courier New (mono).
+- `components.input.border_color` defaults to the theme's border colour (source `default`).
+- `value` ranges (out-of-range values are dropped with a `value_out_of_range` warning): sizes 6 to 200 px,
+  spacing 0 to 256, radius 0 to 9999, border width 0 to 32, breakpoint 200 to 4000, content width 240 to 4000,
+  button/input height 16 to 120, padding 0 to 128, modal width 200 to 2000, line height 0.8 to 3, letter
+  spacing -0.2 to 1 em.
+
+### Report
+
+```json
+{
+  "coverage": {
+    "stated": 39, "default": 47, "total": 86, "percent_stated": 45,
+    "groups": { "colors": {"stated": 12, "default": 0, "total": 12}, "...": {} }
+  },
+  "warnings": [ { "code": "contrast_below_aa", "severity": "warning", "message": "...", "line": 13 } ],
+  "contrast": [
+    { "foreground": "text", "background": "background", "foreground_value": "#202124",
+      "background_value": "#ffffff", "mode": "light", "ratio": 16.1, "passes_aa": true, "passes_aaa": true }
+  ],
+  "stats": { "lines": 51, "entries": 39, "unmapped": 0 }
+}
+```
+
+- `coverage.groups` keys (only non-empty groups appear): `colors`, `colors_dark` (only with a dark set), `fonts`,
+  `sizes`, `weights` (per-style weights and the weight scale), `line_heights`, `letter_spacing`, `spacing`,
+  `radii`, `border_widths`, `shadows`, `breakpoints`, `content_width`, `components`. Extra colours are not
+  counted. `stated + default = total`.
+- `warnings[].severity` is `info` or `warning` (`error` is reserved and not currently emitted); `line` is the 1-based source
+  line or `null`. Messages are plain British English and may be shown directly (escape them as text).
+  Codes: `nothing_read`, `role_missing` (a role was not stated; `warning` for primary, background and text,
+  otherwise `info`), `contrast_below_aa`, `font_web_font` (not a common system font: add a link or expect a
+  fallback), `font_rejected` (a font name was dropped: letters, digits, spaces and hyphens only), `colour_no_role`
+  (kept as an extra colour), `value_unreadable` (a named token had a value that could not be read),
+  `value_out_of_range`, `extra_colours_truncated`, `input_truncated` (only the first 6,000 lines are read),
+  `unmapped_values` (count of value-like lines matched to no token).
+- `contrast` rows are text on background, text on surface, primary on background and muted text on
+  background, for `light` and (if present) `dark`: 4 or 8 rows. `ratio` is the WCAG 2.x ratio rounded to two
+  decimals; `passes_aa` is `ratio >= 4.5` and `passes_aaa` `ratio >= 7` on the unrounded value. A translucent
+  background is shown over white, a translucent foreground over the background. `contrast_below_aa` is a
+  `warning` for the first three pairs and `info` for muted text; its message says if a default was involved.
+  Primary on background uses the 4.5 threshold because primary is also used for links and text.
+- `stats.unmapped` counts value-like lines the reader could not place.
+
 ## Image to prompt (ADR 0016)
 
 Nothing is stored; images and text are processed in memory. Errors use the standard shape.
