@@ -19,6 +19,18 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 3 December 2026 (evening) — code map visual fixes
+
+- **Fixed:** the map now re-fits after a folder is expanded or collapsed (not on selection or XP
+  changes, and not when jumping to a node); the overview sits top-right with a strip kept free so it no
+  longer covers nodes; the map area grows to `min(44rem, 75vh)`.
+- **Fixed:** the detail panel for a folder or file now lists the connections that cross its boundary
+  (the same edges drawn lifted onto the collapsed group) instead of "None recorded". Folders list one
+  link per neighbouring node.
+- **Verified:** frontend 149 tests (one new for folder detail), `make check` clean; browser check on the
+  rebuilt `web` container showed the viewport re-fitting after each expansion and the `src` folder panel
+  listing its callers. Not checked: very large maps, dark theme, touch devices.
+
 ### 3 December 2026 (later) — migration applied, app-wide request guard, browser check
 
 - **Housekeeping done:** root `CLAUDE.md`, `prompt.md` and `standard_prompt.md` were deleted after

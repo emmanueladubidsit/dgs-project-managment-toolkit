@@ -173,4 +173,13 @@ describe("describeNode", () => {
     expect(d.uses.map((l) => l.id)).toEqual(["x:sqlalchemy"]);
     expect(d.usedBy.map((l) => l.id)).toEqual(["f:app/main.py"]);
   });
+  it("gives a folder the connections that cross its boundary, not an empty list", () => {
+    const i = buildIndex(
+      [folder("app"), file("app/a.py", "d:app"), file("app/b.py", "d:app"), file("tests/t.py", null), ext("sqlalchemy")],
+      [edge("f:app/a.py", "f:app/b.py"), edge("f:app/b.py", "x:sqlalchemy"), edge("f:tests/t.py", "f:app/a.py", "tests_for")],
+    );
+    const d = describeNode(i, "d:app", null)!;
+    expect(d.uses.map((l) => l.id)).toEqual(["x:sqlalchemy"]);
+    expect(d.usedBy.map((l) => l.id)).toEqual(["f:tests/t.py"]);
+  });
 });

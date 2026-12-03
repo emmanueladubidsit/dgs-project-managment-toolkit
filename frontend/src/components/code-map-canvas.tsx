@@ -72,6 +72,8 @@ const CodeNodeView = memo(function CodeNodeView({ data }: NodeProps<FlowNode>) {
   );
 });
 const nodeTypes = { code: CodeNodeView };
+// Keep a strip free on the right so the overview (top-right) never sits on top of nodes after a fit.
+const FIT = { maxZoom: 1, padding: { top: "24px", left: "24px", bottom: "24px", right: "160px" } } as const;
 
 export interface CanvasProps {
   index: GraphIndex;
@@ -85,7 +87,7 @@ export interface CanvasProps {
 function Inner({ index, rows, visited, selectedId, focusRequest, onOpen, onToggle, onMore }: CanvasProps) {
   const reduced = useReducedMotion();
   const { resolvedTheme } = useTheme();
-  const { setCenter, getZoom } = useReactFlow();
+  const { setCenter, getZoom, fitView } = useReactFlow();
   const positions = useMemo(() => layoutRows(rows), [rows]);
   const positionsRef = useRef(positions);
   useEffect(() => { positionsRef.current = positions; });
@@ -126,13 +128,31 @@ function Inner({ index, rows, visited, selectedId, focusRequest, onOpen, onToggl
     return () => cancelAnimationFrame(frame);
   }, [focusRequest, ready, reduced, setCenter, getZoom]);
 
+  // Re-fit the view when rows are expanded or collapsed (not when only the selection or progress changes),
+  // unless the user has just jumped to a node, which is centred instead.
+  const rowKey = useMemo(() => rows.map((r) => r.id).join("|"), [rows]);
+  const fitRef = useRef({ fitView, reduced });
+  useEffect(() => { fitRef.current = { fitView, reduced }; });
+  const focusRef = useRef(focusRequest);
+  useEffect(() => { focusRef.current = focusRequest; });
+  const lastFocus = useRef(focusRequest);
+  const lastKey = useRef(rowKey);
+  useEffect(() => {
+    if (lastKey.current === rowKey) return;
+    lastKey.current = rowKey;
+    if (focusRef.current !== lastFocus.current) { lastFocus.current = focusRef.current; return; }
+    // Wait a beat so React Flow has measured the new nodes; fitting sooner uses the old bounds.
+    const timer = setTimeout(() => { void fitRef.current.fitView({ duration: fitRef.current.reduced ? 0 : 250, ...FIT }); }, 150);
+    return () => clearTimeout(timer);
+  }, [rowKey]);
+
   return (
     <ReactFlow<FlowNode> nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode={resolvedTheme === "dark" ? "dark" : "light"}
       nodesDraggable={false} nodesConnectable={false} elementsSelectable={false} nodesFocusable={false} edgesFocusable={false}
-      fitView fitViewOptions={{ duration: 0, maxZoom: 1 }} minZoom={0.05} maxZoom={2}>
+      fitView fitViewOptions={{ duration: 0, ...FIT }} minZoom={0.05} maxZoom={2}>
       <Background gap={20} />
       <Controls showInteractive={false} aria-label="Map zoom controls" />
-      <MiniMap pannable zoomable ariaLabel="Overview of the code map"
+      <MiniMap pannable zoomable position="top-right" style={{ width: 120, height: 80 }} ariaLabel="Overview of the code map"
         nodeColor={(node) => ((node.data as FlowData).visited ? "var(--primary)" : "var(--muted-foreground)")} />
     </ReactFlow>
   );
@@ -140,7 +160,7 @@ function Inner({ index, rows, visited, selectedId, focusRequest, onOpen, onToggl
 
 export default function CodeMapCanvas(props: CanvasProps) {
   return (
-    <div role="region" aria-label="Code map canvas" aria-describedby="code-map-canvas-help" className="h-[34rem] w-full overflow-hidden rounded-xl border bg-card">
+    <div role="region" aria-label="Code map canvas" aria-describedby="code-map-canvas-help" className="h-[min(44rem,75vh)] min-h-[30rem] w-full overflow-hidden rounded-xl border bg-card">
       <p id="code-map-canvas-help" className="sr-only">
         Press Tab to move between nodes and Enter to open one. For a list you can read line by line, switch to the Outline view.
       </p>

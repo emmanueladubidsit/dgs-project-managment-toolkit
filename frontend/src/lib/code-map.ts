@@ -301,12 +301,22 @@ export interface NodeDetail {
   uses: NeighbourLink[]; usedBy: NeighbourLink[]; usesMore: number; usedByMore: number;
 }
 
-function neighbours(index: GraphIndex, edges: CodeEdge[] | undefined, pick: "source" | "target"): { links: NeighbourLink[]; more: number } {
+/** The node and everything below it. */
+function subtreeIds(index: GraphIndex, id: string): Set<string> {
+  const seen = new Set<string>([id]);
+  const stack = [id];
+  while (stack.length) {
+    for (const c of index.children.get(stack.pop()!) ?? []) if (!seen.has(c)) { seen.add(c); stack.push(c); }
+  }
+  return seen;
+}
+
+function neighbours(index: GraphIndex, edges: CodeEdge[] | undefined, pick: "source" | "target", oneLinkPerNode = false): { links: NeighbourLink[]; more: number } {
   const seen = new Set<string>();
   const links: NeighbourLink[] = [];
   for (const e of edges ?? []) {
     const other = index.byId.get(e[pick]);
-    const key = `${e[pick]}|${e.kind}`;
+    const key = oneLinkPerNode ? e[pick] : `${e[pick]}|${e.kind}`;
     if (!other || seen.has(key)) continue;
     seen.add(key);
     links.push({ id: other.id, name: other.qname || other.name, kind: other.kind, edgeKind: e.kind, approximate: e.approximate });
@@ -322,8 +332,13 @@ export function describeNode(index: GraphIndex, id: string, ai: CodeAi | null | 
   const aiSource: AiLabelSource = item?.source === "ai_draft" ? "ai_draft" : item?.source === "prompt_only" ? "prompt_only" : "unavailable";
   const lines = n.line_start ? (n.line_end && n.line_end !== n.line_start ? `lines ${n.line_start}–${n.line_end}` : `line ${n.line_start}`) : null;
   const location = n.path ? (lines ? `${n.path}, ${lines}` : n.path) : null;
-  const uses = neighbours(index, index.out.get(id), "target");
-  const usedBy = neighbours(index, index.into.get(id), "source");
+  // A folder or file has no edges of its own: it stands for everything inside it, so its connections are
+  // the edges that cross its boundary (the same ones the canvas draws lifted onto the collapsed group).
+  const inside = subtreeIds(index, id);
+  const crossing = (edges: Map<string, CodeEdge[]>, otherEnd: "source" | "target") =>
+    [...inside].flatMap((m) => edges.get(m) ?? []).filter((e) => !inside.has(e[otherEnd]));
+  const uses = neighbours(index, crossing(index.out, "target"), "target", inside.size > 1);
+  const usedBy = neighbours(index, crossing(index.into, "source"), "source", inside.size > 1);
   return {
     id: n.id, name: n.name, qname: n.qname || n.name, kindLabel: KIND_LABEL[n.kind] ?? n.kind, role: n.role ?? null,
     location, signature: n.signature || null, route: n.route || null, decorators: n.decorators ?? [], bases: n.bases ?? [], doc: n.doc ?? null,
