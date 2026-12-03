@@ -49,8 +49,48 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
   there by design but this was not run in a sandboxed frame); web fonts from Google (the link and CSP are asserted,
   nothing was fetched); how the prototypes look to a person (only structure and behaviour were checked); a very
   large document in a browser; a live API call against the running dev server (tests used the test client).
-- **Open:** the editor page (outline editor, property forms from the registry, sandboxed preview, Keep/Discard)
-  is next, then slice 2c (Word, images, AI drafts, feedback pins). `ruff check` over the whole `backend/` folder
+- **Frontend (slice 2b, added the same night):** `/prototypes` page (nav item "Prototype builder" in Knowledge,
+  `LayoutTemplate`). Start view (starters from `GET /design-starters`, blank, design-system choice, saved list with
+  Open, Duplicate, Delete with confirmation, Detached and Uses-defaults badges). Editor: spec in client state until
+  **Keep** (`POST /design-documents`), **Save changes** (`PATCH`) and a dirty marker for kept documents, **Discard**
+  stores nothing, `beforeunload` plus a capture-phase click guard for in-app links while dirty; re-attach of a
+  detached document (`PATCH {design_system_id}`). Screens panel (add with id check, rename, reorder, duplicate,
+  delete); ARIA tree outline (roving tabindex, arrows, Home/End, Right/Left, Delete, Alt+arrows) with add inside /
+  after limited to what the registry allows (allowed_children, allowed_parents, max_children, depth and node limits),
+  move, indent, outdent, duplicate, delete (confirmation only for a node with children); required children are added
+  for new components (for example the first tab). Properties and actions forms generated from
+  `GET /design-components` (every prop kind, including list item fields, table rows that follow the columns and
+  chart data), server errors from `POST /design-documents/validate` (debounced) and from a refused save shown at
+  the prop, the outline and a problems list; document settings; read-only JSON with copy; import checked by the
+  server before it can replace anything. Preview via `POST /design-documents/preview` (debounced, nothing stored) in
+  `<iframe srcdoc sandbox="allow-scripts">` only, width presets, notes, last-good preview kept on an invalid spec,
+  Download HTML (server render for a kept unchanged document, otherwise the preview HTML as a client-side file with
+  a safe name), Word button disabled. Files: `lib/design-document.ts`, `components/prototypes.tsx`,
+  `prototype-editor.tsx`, `prototype-outline.tsx`, `prototype-inspector.tsx`, `prototype-fields.tsx`,
+  `prototype-preview.tsx`, `app/prototypes/page.tsx`, `app-shell.tsx`, tests `lib/design-document.test.ts`,
+  `components/prototypes.test.tsx`, fixtures `test/prototype-fixtures.ts`. No new dependency.
+- **Frontend verified:** `npx vitest run` 222 passed (40 new: 14 in `design-document.test.ts`, 26 in
+  `prototypes.test.tsx`, API mocked); `npx eslint src`, `npx tsc --noEmit` and `npx next build` clean. A throwaway
+  Playwright run against the live API (dev server on 3010, throwaway script, records created and deleted, none
+  left): dashboard starter, edit a heading, the iframe showed the edit, a button action inside the iframe ran,
+  Keep, reload, found in the list, Download HTML (server render, filename from the name), Open, Delete; landing
+  starter: modal opened and a `navigate` action switched screen inside the iframe; Discard; no console errors, no
+  failed requests; sandbox attribute exactly `allow-scripts`; no horizontal overflow at 1100 px or 600 px. All 30
+  components addable to a blank stack produced no validation problems.
+- **Defect found and fixed (runtime):** inside the in-app `srcdoc` iframe, plain `<a href="#screen">` links
+  navigated the frame to the parent page's URL, because a fragment link in a `srcdoc` document resolves against the
+  parent's address. The owner chose the runtime fix: the runtime now handles clicks on `a[href^="#"]` itself
+  (`preventDefault` and set `location.hash`); the CSP hash regenerates. Added a headless-Chromium check that loads
+  a starter in a sandboxed `srcdoc` iframe, clicks a navigation link and asserts the frame stays `about:srcdoc` and
+  the target screen shows. Also fixed a fragile test: a base64 CSP hash may contain `//`, which a "no external URL"
+  test mistook for a URL. Verified live in the rebuilt app: a navigation link inside the preview switches screen,
+  the builder page stays intact, no console errors.
+- **Not verified (frontend):** Firefox, Safari, touch, screen readers, drag-free keyboard use beyond the tested keys;
+  the preview of a detached document uses the built-in defaults (the API cannot preview
+  with a frozen theme), the saved file uses the frozen theme; a kept document cannot be switched back to the
+  built-in defaults (the API only detaches); the editor does not move the preview to the screen being edited;
+  `make e2e` was not run; no undo.
+- **Open:** slice 2c (Word, images, AI drafts, feedback pins). `ruff check` over the whole `backend/` folder
   reports pre-existing warnings in old migrations; `make check` scope (`app tests`) is clean.
 
 ### 3 December 2026 (late night) — design systems, slice 2a verified live (ADR 0017)

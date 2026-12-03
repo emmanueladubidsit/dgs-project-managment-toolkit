@@ -476,6 +476,12 @@
     var t = e.target;
     if (!t.closest) { return; }
     var b;
+    /* A fragment link inside a srcdoc iframe resolves against the PARENT page's address, so let the runtime
+       move the hash itself instead of letting the browser follow the link. */
+    if ((b = t.closest('a[href^="#"]'))) {
+      e.preventDefault();
+      try { window.location.hash = b.getAttribute('href'); } catch (err) { /* ignore */ }
+    }
     if ((b = t.closest('[data-modal-close]'))) { closeModal(b.closest('[data-modal]').getAttribute('data-modal')); return; }
     if ((b = t.closest('[data-modal-backdrop]'))) {
       var m = b.closest('[data-modal]');

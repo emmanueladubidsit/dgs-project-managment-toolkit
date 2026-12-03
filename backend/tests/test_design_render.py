@@ -365,6 +365,8 @@ def test_web_fonts_are_off_by_default_and_the_file_makes_no_external_request(pag
     for sid, html in pages.items():
         scan = Scan(html)
         outside_script = html.replace(runtime_source(), "")
+        # The CSP script hash is base64 and may legitimately contain "//"; it is not a URL.
+        outside_script = re.sub(r"sha256-[A-Za-z0-9+/=]+", "sha256-HASH", outside_script)
         assert not re.search(r"https?:|//", outside_script.replace("http-equiv", "")), sid
         assert "googleapis" not in html and not [t for t in scan.tags if t == "link"]
     assert not re.search(r"https?://", runtime_source().replace("^https:\\/\\/", ""))

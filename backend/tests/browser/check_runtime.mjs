@@ -232,5 +232,25 @@ for (const name of ['landing', 'dashboard', 'form', 'settings', 'list-detail']) 
   await ctx.close();
 }
 
+// Fragment links must keep working inside the app's sandboxed srcdoc iframe (they resolve against the parent
+// page's address there, so the runtime has to move the hash itself).
+await section(async () => {
+  const fs = await import('node:fs');
+  const html = fs.readFileSync(path.join(dir, 'dashboard.html'), 'utf8');
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+  const page = await ctx.newPage();
+  await page.setContent('<!doctype html><title>host</title><iframe id="f" sandbox="allow-scripts" style="width:1000px;height:700px"></iframe>');
+  await page.evaluate((h) => { document.getElementById('f').srcdoc = h; }, html);
+  const frame = await (await page.waitForSelector('#f')).contentFrame();
+  await frame.waitForSelector('a[data-screen="orders"]');
+  await frame.click('a[data-screen="orders"]');
+  await page.waitForTimeout(150);
+  const still = frame.url().startsWith('about:srcdoc');
+  const shown = await frame.evaluate(() => { const s = document.querySelector('.dgs-screen[data-screen-view="orders"]'); return !!s && !s.hidden && getComputedStyle(s).display !== 'none'; });
+  check('fragment link works inside a sandboxed srcdoc iframe (stays in the frame)', still, frame.url());
+  check('fragment link in srcdoc iframe shows the target screen', shown);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(JSON.stringify(results));

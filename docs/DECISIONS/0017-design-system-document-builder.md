@@ -1,7 +1,7 @@
 # ADR 0017 — Design-system document builder (part 1: theme, components, HTML and Word)
 
 - **Status:** Accepted · 3 December 2026 · owner answered the six decisions in conversation (recorded below, with two changes to the original proposal: JavaScript is included, and Word charts are editable)
-- **Implementation:** In progress (slice 2b backend done; editor pending)
+- **Implementation:** In progress (slice 2b complete: backend and editor; slice 2c next)
 - **Builds on:** ADR 0003 (client-rendered tools), 0006/0007 (AI optional, no faked AI), 0008 (privacy), 0015 §8 (export service), 0016 (image validation, secret hygiene)
 - **Followed by:** ADR 0018 (PDF and PowerPoint from the same theme and page spec — not part of this ADR)
 

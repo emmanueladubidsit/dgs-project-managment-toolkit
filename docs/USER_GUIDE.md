@@ -329,23 +329,48 @@ check. A local, rule-based reader (no AI, no network) does the reading.
 
 If a font is not likely to be installed, the report says so; the preview falls back to a generic font.
 
-### Design documents (interface not built yet)
+### Prototype builder (Design documents)
 
-The service behind this feature is in place; the editor page comes next, so for now it is available through the
-API only (`docs/API_DESIGN.md`, "Design components, starters and documents"). What it will let you do:
+Open **Prototype builder** (Knowledge group) to build a clickable prototype from your design system and download it
+as one HTML file. Word output arrives in a later part.
 
-- Start from one of five **starter layouts** (landing page, dashboard, form, settings, list and detail) or a
-  page spec of your own, made of layout containers and 31 components (buttons, inputs, tabs, tables, charts,
-  dialogs and more). Positions follow the flow of the page (alignment, spacing, column ratios), not x/y drawing.
-- **Preview** shows the result as a working prototype. Nothing is stored until you choose **Keep**; **Discard**
-  stores nothing. A kept document can be deleted at any time and keeps a frozen copy of its design system's theme,
-  so deleting the design system never breaks it (it is then shown as "detached" and can be re-attached).
-- The downloaded `.html` file is one self-contained file that works when opened from disk. It has a small panel
-  (hideable) to switch light/dark, density, data scenario (populated, empty, loading, error), motion and loading
-  speed, to turn on a greyscale **wireframe** view and to copy a link to the current screen. Fonts are not
-  downloaded unless you tick the web-fonts option, which the page then states.
-- Colours in a document are always roles from the design system (primary, danger and so on), never typed values,
-  so changing the design system restyles every document. Word output arrives in a later slice.
+**Start.** Choose the design system to use (or **Built-in defaults**), then **New from starter** (landing page,
+dashboard, sign-up form, settings, list and detail) or **New blank prototype**. Nothing is stored yet. Under
+**Saved prototypes** you can **Open**, **Duplicate** or **Delete** one (after a confirmation) at any time. A
+prototype whose design system was deleted is marked **Detached**: it keeps its frozen theme, and when you open it a
+note lets you **Re-attach** it to another design system.
+
+**Edit.**
+- **Screens:** add (name and id), rename, move earlier or later, duplicate and delete screens.
+- **Outline:** the components on the current screen as a tree. Select one, then use **Add inside** or **Add after**
+  (only components that are allowed there are offered), **Move up/down**, **Indent/Outdent**, **Duplicate** and
+  **Delete**. With the keyboard: arrow keys move through the tree, Right and Left expand or collapse, **Delete**
+  removes the selected item (it asks first only if it contains other items) and **Alt + arrow keys** move it.
+- **Properties** and **Actions** (below the outline): a form for the selected item, with required markers, character
+  counters, hints and the allowed values. Problems found by the server (checked a moment after you stop typing)
+  appear next to the field they belong to, in the outline (a count on the item) and in a **problems** list with a
+  **Go to it** button. Actions (go to screen, open dialog, show message and so on) are limited to the events the
+  component supports.
+- **Document:** the title, preview width preset, wireframe default, controls bar and **web fonts**. Turning web fonts
+  on makes the saved file ask Google Fonts for the named fonts each time it is viewed (a network request); it is off
+  by default and the in-app preview does not make that request.
+- **JSON:** a read-only view of the spec with **Copy JSON**, and **Import JSON**: paste a spec, **Check JSON**, and
+  only if it is valid can you choose **Replace the current prototype**.
+
+**Preview.** The preview updates a moment after each change and stores nothing. It runs inside a locked-down frame
+(scripts only; it cannot reach your workspace or its data), so buttons, dialogs, tabs and tables work. Choose
+Desktop, Tablet or Phone width. Preview notes list things such as theme values that were mapped onto the scale. There
+is no "open in new tab", because that would remove the lock. **Download HTML** saves the file (the saved version for
+a kept, unchanged prototype; otherwise the current edits). **Download Word** is shown but disabled until the next part.
+
+**Keep or Discard.** A new prototype is stored only when you choose **Keep** (give it a name). **Discard** leaves
+without storing anything. A kept prototype shows **Save changes** and a "Unsaved changes" marker; the browser asks
+before you close the tab, and the editor asks before you follow a link inside the workspace, while there are
+unsaved changes. A prototype that uses a design system can be switched to another one, but not back to the built-in
+defaults.
+
+Colours in a document are always roles from the design system (primary, danger and so on), never typed values,
+so changing the design system restyles every document.
 
 ## 15. Administration
 
