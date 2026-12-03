@@ -9,6 +9,7 @@ from app.api import (
     ai,
     claude,
     clips,
+    design_documents,
     design_systems,
     documents,
     exports,
@@ -119,5 +120,6 @@ for module in (
     repo_analyses,
     image_prompts,
     design_systems,
+    design_documents,
 ):
     app.include_router(module.router, prefix="/api")

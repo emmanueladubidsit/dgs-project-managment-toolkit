@@ -65,5 +65,9 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 [tool.ruff.lint.per-file-ignores]
 "app/seed_data.py" = ["E501", "E741"]  # prose content; short M/R/O constants aid readability
 "app/services/ai/features.py" = ["E501"]  # prompt prose
+"app/services/design_document/*.py" = ["E501"]  # registry and message tables read best one entry per line
+"app/services/design_render/*.py" = ["E501"]  # embedded CSS and markup templates
+"tests/test_design_document.py" = ["E501"]
+"tests/test_design_render.py" = ["E501"]
 "tests/test_tracker*.py" = ["E501"]
 "tests/test_design_system.py" = ["E501"]  # inline Markdown fixtures and one-line assertions  # Markdown tracker fixtures keep real table rows on one line

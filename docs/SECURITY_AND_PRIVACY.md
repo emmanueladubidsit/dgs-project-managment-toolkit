@@ -155,6 +155,51 @@ files. Slice 2a only parses and stores it; the controls that matter for later sl
   palette); the report flags contrast, but a person must review a theme before using it. The later renderers
   (slices 2b and 2c) must keep treating `theme` values as untrusted and re-check them at the point of output.
 
+## Design documents: generated HTML and the runtime (ADR 0017, slice 2b)
+
+The page spec, the design-system theme and (later) AI replies are **untrusted**; the generated HTML runs script,
+so it is the highest-risk output in the workspace. The controls are layered:
+
+- **Strict spec validation** (`services/design_document/spec.py`, registry in `registry.py`). Unknown components,
+  properties, actions and fields are rejected with a precise path; nothing is repaired. Text is plain text: tag-like
+  text, `javascript:`, `url(`, `&#` and control characters are refused; colours are theme role names, spacing and
+  sizes are scale names or small enums; links are `#screen:<id>` or `https://` only; there is no `style`, `class`,
+  `html`, `src` or event property at all; input patterns are presets, never free regular expressions (no ReDoS);
+  limits: 1 MB, 2,000 components, depth 8, 40 screens, 6 actions per component. Actions are declarative; there is no
+  code string anywhere and targets must exist.
+- **Output discipline** (`services/design_render/html.py`). Every text value is HTML-escaped; ids and attributes are
+  built only from validated values, and enum/role values are re-checked at the point of output, so a spec that
+  bypassed validation still cannot inject markup (tested). No inline `style` attribute, no inline event handlers, no
+  `javascript:` or `data:` URLs, no `<link>`, `<img>`, `<iframe>` or `<base>`. The theme is re-checked too
+  (`tokens.py`): every colour, number, shadow and font name is matched against a strict pattern and falls back to
+  the neutral default, so a tampered stored theme cannot break out of the token block (tested with `</style><script>`
+  payloads). A test fails if a literal colour (hex, `rgb()`, `hsl()` or colour name) appears outside the token
+  block.
+- **CSP by hash.** The file carries `Content-Security-Policy` in a `<meta>` tag placed before any other element:
+  `default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'sha256-...'; base-uri 'none'; form-action
+  'none'`. The hash is computed at render time from the exact runtime text, which is the **only** `<script>` in the
+  file (a test checks the count, that the hash matches the embedded bytes, and that no handler attributes exist). No
+  network access is possible from the file (`connect-src` falls back to `'none'`). With the opt-in `web_fonts`
+  setting only `https://fonts.googleapis.com` (styles) and `https://fonts.gstatic.com` (fonts) are added, for the
+  named font families only; the file says so, and the default is zero external requests.
+- **The runtime** (`services/design_render/runtime.js`) is one fixed, dependency-free file, identical in every output.
+  It reads only attributes the renderer wrote and parses `data-actions` with `JSON.parse`; it does not use `eval`,
+  `Function`, `innerHTML`, `document.write`, `fetch`, `XMLHttpRequest`, WebSocket or `import()` (a test greps for
+  each). Text reaches the page only through `textContent`. It works from `file://`. Its only storage use is the
+  owner's controls preference in `localStorage`, inside `try/catch`; nothing from the document is stored.
+- **Preview and download.** `POST /api/design-documents/preview` returns the HTML as JSON text. The interface must
+  show it in an `<iframe srcdoc>` with **`sandbox="allow-scripts"` and nothing else** (no `allow-same-origin`,
+  `allow-forms`, `allow-popups` or `allow-top-navigation`), so the page runs its runtime but cannot reach the
+  workspace origin, cookies, storage or API. The render endpoint serves the file as an attachment with
+  `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`. Because the sandboxed frame has an opaque origin,
+  `localStorage` is unavailable there and the runtime degrades silently.
+- **Links** open `https://` pages in a new tab with `rel="noopener noreferrer"`; the sandbox blocks popups in the
+  preview, which is intended.
+- **Residual risk.** A hostile spec or theme can still choose among valid components, actions and values (for
+  example a misleading screen or a low-contrast palette); a person must review a prototype before sharing it.
+  Pasted or shared files from elsewhere are not covered: the CSP protects only files this app generated. The
+  headless-browser check ran on the generated starters, not on adversarial input in a browser.
+
 ## Known gaps
 
 - No authentication or authorisation (by design for the single-user MVP).

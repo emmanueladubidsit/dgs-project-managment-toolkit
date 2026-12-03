@@ -109,6 +109,14 @@ Then open **http://localhost:3010**.
   WCAG contrast, unlikely-to-be-installed fonts and values it could not read. Preview stores nothing; Keep
   saves; delete at any time. Needs migration 0011 (`make migrate`, owner applies)
   ([ADR 0017](docs/DECISIONS/0017-design-system-document-builder.md)).
+- **Design documents** *(slice 2b backend of ADR 0017; the editor page is not built yet; needs migration 0012, owner applies)* —
+  a page spec (screens of layout containers and 31 components, with declarative actions) is validated
+  strictly and rendered with a design system's theme into one self-contained, interactive HTML prototype
+  (fixed hashed runtime, controls bar for theme, density, data scenario, wireframe and share link, inline SVG
+  charts, no external requests by default). Five starter layouts; `GET /api/design-components` describes
+  every component for the editor. Preview stores nothing; Keep saves; documents keep a frozen theme copy
+  when their design system is deleted. Word output is slice 2c
+  ([ADR 0017](docs/DECISIONS/0017-design-system-document-builder.md), [API](docs/API_DESIGN.md)).
 - **Privacy** — named individuals are masked as roles and secrets redacted in Claude reports,
   commit messages, AI prompts and exports.
 - **Global search** (⌘K / Ctrl+K) across projects, tasks, knowledge, methodologies, documents,

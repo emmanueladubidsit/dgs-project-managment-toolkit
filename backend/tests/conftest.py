@@ -37,7 +37,7 @@ DATA_TABLES = [
     "methodology_stages", "methodologies", "document_task_links", "project_documents",
     "document_roots", "suggestions", "voice_notes", "system_settings", "ai_interactions",
     "tracker_entries", "repo_explorer_progress", "repo_code_graphs", "repo_analyses",
-    "code_events", "project_connections", "design_systems",
+    "code_events", "project_connections", "design_documents", "design_systems",
 ]  # fmt: skip
 
 

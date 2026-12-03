@@ -329,6 +329,24 @@ check. A local, rule-based reader (no AI, no network) does the reading.
 
 If a font is not likely to be installed, the report says so; the preview falls back to a generic font.
 
+### Design documents (interface not built yet)
+
+The service behind this feature is in place; the editor page comes next, so for now it is available through the
+API only (`docs/API_DESIGN.md`, "Design components, starters and documents"). What it will let you do:
+
+- Start from one of five **starter layouts** (landing page, dashboard, form, settings, list and detail) or a
+  page spec of your own, made of layout containers and 31 components (buttons, inputs, tabs, tables, charts,
+  dialogs and more). Positions follow the flow of the page (alignment, spacing, column ratios), not x/y drawing.
+- **Preview** shows the result as a working prototype. Nothing is stored until you choose **Keep**; **Discard**
+  stores nothing. A kept document can be deleted at any time and keeps a frozen copy of its design system's theme,
+  so deleting the design system never breaks it (it is then shown as "detached" and can be re-attached).
+- The downloaded `.html` file is one self-contained file that works when opened from disk. It has a small panel
+  (hideable) to switch light/dark, density, data scenario (populated, empty, loading, error), motion and loading
+  speed, to turn on a greyscale **wireframe** view and to copy a link to the current screen. Fonts are not
+  downloaded unless you tick the web-fonts option, which the page then states.
+- Colours in a document are always roles from the design system (primary, danger and so on), never typed values,
+  so changing the design system restyles every document. Word output arrives in a later slice.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

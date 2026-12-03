@@ -19,6 +19,40 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 3 December 2026 (night) — design documents, slice 2b backend (ADR 0017)
+
+- **Built (backend only; no frontend change):** page spec v1 and strict validator
+  (`services/design_document/spec.py`, errors as `{path, message}`); the component and action registry
+  (`registry.py`, 31 components, 14 actions) exposed by `GET /api/design-components`; five starters
+  (`starters.py`); the HTML renderer (`services/design_render/html.py`, `tokens.py`, `css.py`, `charts.py`) and the
+  fixed runtime (`runtime.js`, about 28 KB, no dependencies); model `DesignDocument`, migration 0012
+  (`design_documents`, nullable FK to `design_systems` with `ON DELETE SET NULL`) and the API
+  (`api/design_documents.py`: components, starters, validate, preview, CRUD, duplicate, render). `format=docx`
+  returns 422 "arrives in slice 2c".
+- **Decisions made inside the brief (flag if you disagree):** one extra column `design_documents.snapshot_name` so
+  "detached" can be told apart from "uses the built-in defaults"; the CSP also carries `base-uri 'none'; form-action
+  'none'`; input patterns are presets (`digits`, `email`, ...), not free regular expressions; the runtime is about
+  28 KB (over the "about 25 KB" target) because it includes the whole action set, validation and the controls bar;
+  tag-like text (`<` followed by a letter, `/`, `!` or `?`) is refused even when harmless (for example `a<b`).
+- **Verified:** backend `pytest`: 2,558 passed, 0 failed, 0 skipped (98 of them new: `test_design_document.py`,
+  `test_design_render.py`); `ruff check app tests` and `ruff format --check app tests` clean. Migration 0012 up and
+  down and `alembic check` on `dgs_workspace_test`. A headless Chromium run over `file://` of the five starters
+  plus a dark-theme file (63 checks, driven by `backend/tests/browser/check_runtime.mjs` through
+  `frontend/node_modules/playwright-core`): navigation, dialog focus trap and focus return, Esc, tab and accordion
+  keyboard, table sort/filter/paginate/add/remove, scenarios and retry, form validation messages and
+  disabled-until-valid, toast, simulated loading, controls bar (theme, wireframe, density, hide, hash state), no
+  console errors, no horizontal overflow at 390 px on any screen. The CSP hash equals the embedded script, there is
+  exactly one `<script>`, no inline handlers and no literal colour outside the token block (all tested).
+- **Not verified:** migration 0012 on the real `dgs_workspace` database (not run; the owner applies it with
+  `make migrate` after `make backup`); Firefox, Safari, touch input and screen readers; generated HTML inside the
+  app's sandboxed `srcdoc` iframe (the editor does not exist yet; the runtime degrades without `localStorage`
+  there by design but this was not run in a sandboxed frame); web fonts from Google (the link and CSP are asserted,
+  nothing was fetched); how the prototypes look to a person (only structure and behaviour were checked); a very
+  large document in a browser; a live API call against the running dev server (tests used the test client).
+- **Open:** the editor page (outline editor, property forms from the registry, sandboxed preview, Keep/Discard)
+  is next, then slice 2c (Word, images, AI drafts, feedback pins). `ruff check` over the whole `backend/` folder
+  reports pre-existing warnings in old migrations; `make check` scope (`app tests`) is clean.
+
 ### 3 December 2026 (late night) — design systems, slice 2a verified live (ADR 0017)
 
 - **Applied:** migration 0011 (`design_systems`) to the real database after `make backup`

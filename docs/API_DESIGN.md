@@ -358,6 +358,145 @@ Every leaf of the theme is a token: `{ value, source, line, note? }`.
   Primary on background uses the 4.5 threshold because primary is also used for links and text.
 - `stats.unmapped` counts value-like lines the reader could not place.
 
+## Design components, starters and documents (ADR 0017, slice 2b)
+
+A **document** is a *page spec* (JSON) that is rendered with a design system's theme into one self-contained,
+interactive HTML prototype. The page spec is untrusted input: it is validated strictly (unknown types, properties
+and actions are rejected, never repaired) before it is stored or rendered. Errors use the standard shape; the
+request guard applies (JSON bodies only). Word (`format=docx`) arrives in slice 2c.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `GET` | `/api/design-components` | | the component and action registry (below); the editor is generated from it |
+| `GET` | `/api/design-starters` | | `200 [{ id, name, description, screens, components: [type] }]` |
+| `GET` | `/api/design-starters/{id}` | | `{ id, name, description, spec }`; unknown id `404` |
+| `POST` | `/api/design-documents/validate` | `{ spec }` | `200 { ok, errors: [{ path, message }] }` (at most 50 errors); stores nothing |
+| `POST` | `/api/design-documents/preview` | `{ spec, design_system_id? }` | `200 { html, warnings: [text] }`; no id = built-in defaults; **stores nothing** (backs Discard) |
+| `POST` | `/api/design-documents` | `{ name, spec, design_system_id? }` | `201` full document (Keep) |
+| `GET` | `/api/design-documents` | | `200 [summary]`, most recently updated first |
+| `GET` | `/api/design-documents/{id}` | | full document |
+| `PATCH` | `/api/design-documents/{id}` | `{ name?, spec?, design_system_id? }` | full document |
+| `DELETE` | `/api/design-documents/{id}` | | `204`; allowed at any time |
+| `POST` | `/api/design-documents/{id}/duplicate` | | `201` full document named `<name> (copy)` |
+| `GET` | `/api/design-documents/{id}/render?format=html` | | the HTML as an attachment (`text/html; charset=utf-8`, `Content-Disposition: attachment; filename="<slug>.html"`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`); `format=docx` returns `422 docx_not_available` ("arrives in slice 2c"); any other format `422 invalid_format` |
+
+**Errors.** `422 invalid_spec` on create, patch and preview, with `details: [{ path, message }]` and a `message`
+naming the count and the first problem; `413 spec_too_large` over 1 MB; `404` for an unknown document, design
+system or starter; `422 validation_error` for a blank name (1 to 120 characters).
+
+**Summary:** `{ id, name, design_system_id, design_system_name, detached, uses_defaults, title, screens, components,
+created_at, updated_at }`. **Full document:** the summary plus `spec` (settings defaults filled in). The stored
+theme snapshot is not returned.
+
+**Design system link.** `design_system_id` is `null` when the document uses the built-in defaults
+(`uses_defaults: true`) or when its design system was deleted (`detached: true`, `design_system_name` is then the
+name it had). While attached, rendering uses the **live** theme and every save (`PATCH`, any field) refreshes the
+stored snapshot; once detached, rendering uses the frozen snapshot. `PATCH` with a new `design_system_id`
+re-attaches (and refreshes); an explicit `"design_system_id": null` detaches while keeping the snapshot.
+Preview HTML is JSON text meant for a **sandboxed `srcdoc` iframe with `sandbox="allow-scripts"` only**.
+
+### Page spec (version 1)
+
+```json
+{
+  "version": 1,
+  "title": "Plain text, at most 120 characters",
+  "settings": { "viewport": "desktop|tablet|phone", "wireframe_default": false, "show_controls": true, "web_fonts": false },
+  "screens": [ { "id": "home", "name": "Home", "root": Node } ]
+}
+```
+
+`Node = { "id", "type", "props"?: {}, "children"?: [Node], "actions"?: [Action] }`. `Action = { "on", "type", ...params }`.
+`settings` is optional and may be partial; unknown keys are rejected. Limits: spec at most 1 MB of JSON, 2,000
+components in total, nesting depth 8 (the root is depth 1), 40 screens, 6 actions per component. Screen and
+component ids are unique (screens and components have separate namespaces) and match `^[a-z0-9_-]{1,40}$`. A
+screen's `root` is one of `stack`, `row`, `columns`, `grid`, `section`, `card`.
+
+Rules that apply everywhere: all text is **plain text** (tag-like text such as `<b>` or `</script>`, `javascript:`,
+`url(`, `&#` and control characters are refused; text props that say `inline` accept `**bold**`, `*italic*` and
+`[label](link)` only); colours are **role names** (`primary`, `muted_text`, ...), never literals; spacing, radius,
+shadow and width are theme-scale names or small enums (no px values); links are `#screen:<id>` (a screen of this
+document) or `https://` URLs only; `style`, `class`, `html`, `src` and event properties do not exist, so they are
+rejected as unknown. An `image` is a labelled placeholder with required alt text; images arrive in slice 2c.
+
+**Error paths** use `screens[0].root.children[2].props.variant`, `...props.items[1].label`, `...actions[0].screen`,
+`...props.rows[3]` and `$` for the whole document; for example `{ "path": "screens[0].root.children[2].props.variant",
+"message": "Must be one of: primary, secondary, ghost, danger." }`.
+
+### `GET /api/design-components`
+
+```json
+{
+  "spec_version": 1,
+  "limits": { "max_spec_bytes": 1048576, "max_nodes": 2000, "max_depth": 8, "max_screens": 40, "max_actions_per_node": 6, "max_title_length": 120 },
+  "id_pattern": "^[a-z0-9_-]{1,40}$", "state_key_pattern": "^[a-z][a-z0-9_]{0,29}$",
+  "kinds": ["text","enum","bool","number","list","table-data","chart-data","color-role","space","screen-ref","link","node-ref"],
+  "settings": [ { "name": "viewport", "kind": "enum", "options": ["desktop","tablet","phone"], "default": "desktop" }, "..." ],
+  "vocabularies": { "colour_roles": [12 roles], "space": [...], "radius": [...], "shadow": [...], "width": [...], "tones": [...], "events": ["click","change","submit","load"] },
+  "categories": ["layout","content","navigation","inputs","surfaces","data"],
+  "root_types": ["stack","row","columns","grid","section","card"],
+  "components": [ Component ],
+  "actions": [ { "type", "label", "description", "params": [Prop] } ]
+}
+```
+
+`Component = { type, label, category, description, props: [Prop], allowed_children: [type] (empty = none),
+min_children, max_children, allowed_parents: [type] | null, actions: { <event>: [action type] } }`. Every component
+also has the common prop `show_if`.
+
+`Prop = { name, label, kind, options: [..] | null, default, required, maxLength, help? }` plus, by kind:
+
+| Kind | Value in the spec | Extra Prop fields |
+| --- | --- | --- |
+| `text` | plain string up to `maxLength` | `pattern` (regex the whole text must match, or null), `inline`, `multiline` |
+| `enum` | one of `options` | |
+| `bool` | `true` / `false` | |
+| `number` | finite number | `min`, `max`, `integer` |
+| `list` | array; of objects described by `item_fields` (a list of Props), or of plain strings (`item_fields` null, each at most `item_max_length`) | `max_items`, `item_fields`, `item_max_length` |
+| `table-data` | array of rows, each an array of at most 12 text cells (at most 120 characters); each row has one cell per column | `max_items` |
+| `chart-data` | `{ categories: [text, 1..24, each <= 30], series: [{ name, values: [number] }] (1..6, one value per category) }` | |
+| `color-role` | one of the 12 role names (`options`) | |
+| `space` | one of `none xs sm md lg xl 2xl` (`options`) | |
+| `screen-ref` | the id of a screen of this document | |
+| `link` | `#screen:<id>` or an `https://` URL | |
+| `node-ref` | the id of a component of this document, of one of `ref_types` (or any if null) | `ref_types` |
+
+The 31 components by category: **layout** `stack`, `row`, `columns` (`ratios`: `1-1 1-2 2-1 1-3 3-1 1-1-1 1-2-1 2-1-1
+1-1-1-1`), `grid` (`columns` 1 to 6), `section`, `card`, all with the flow-based layout props `align`, `justify`, `gap`,
+`padding`, `width` (`auto full narrow medium wide`), `background` (colour role), `radius`, `shadow` (no x/y
+positions); **content** `heading`, `text`, `list`, `divider`, `spacer`, `badge`, `avatar`, `alert`, `image`;
+**navigation** `navbar`, `side_menu`, `tabs` (children are `tab`s, which are valid only there), `tab`, `breadcrumb`,
+`pagination`, `footer`; **inputs** `button` (variants `primary secondary ghost danger`, sizes `sm md lg`), `input`
+(`input_type`: `text password email number select checkbox radio switch textarea`; `name` is its state key; `pattern`
+is a preset: `none digits letters alphanumeric email phone https_url`, never free regular expressions; `match` is a
+`node-ref` to another input), `form`; **surfaces** `modal` (shown with `open_modal`), `collapsible`, `accordion`
+(children are collapsibles), `toast_trigger`; **data** `table` (`columns`, `rows`, `striped` `auto|yes|no`, `sortable`,
+`filterable`, `paginated`, `page_size`, `empty_text`) and `chart` (`chart_type`: `bar line pie donut`, `data`, axis
+labels, `show_legend`, `height`). The registry is the source of truth; the list above is a summary of it.
+
+**Actions** are declarative (no scripts, no code strings). Each component lists the events it supports and the action
+types allowed on each: `click` (button, card, badge, avatar: every action except `submit_form`), `change` (input:
+`set_value toggle_state show_toast simulate_loading`), `submit` (form: `submit_form navigate show_toast close_modal
+set_value toggle_state`), `load` (layout containers and card: `simulate_loading show_toast set_value toggle_state`).
+Action types and params: `navigate {screen}`, `back`, `open_modal {target: modal}`, `close_modal {target?: modal}`,
+`toggle {target: collapsible}`, `switch_tab {target: tabs, tab: tab of those tabs}`, `toggle_menu {target: side_menu|navbar}`,
+`show_toast {text, kind}`, `set_value {key, value}`, `toggle_state {key}`, `add_row {target: table, cells: [text]}`,
+`remove_row {target: table}`, `simulate_loading {ms 100..10000, target?}` and `submit_form {outcome: success|error,
+message}`. `show_if` (a state key, `!key` to negate) shows a component only while the key is set; keys come from
+`input.name`, `set_value` and `toggle_state`. All targets are checked to exist and to be of the right type.
+
+### Generated HTML
+
+One file: tokens as CSS custom properties on `:root` (with `data-theme` and, when a dark set exists, a
+`prefers-color-scheme` block), a fixed stylesheet that only uses `var(--...)`, semantic markup, the fixed runtime in
+**one** `<script>`, and a `Content-Security-Policy` meta tag: `default-src 'none'; style-src 'unsafe-inline'; img-src
+data:; script-src 'sha256-<hash of that script>'; base-uri 'none'; form-action 'none'` (with `web_fonts` on:
+`style-src` also allows `https://fonts.googleapis.com` and `font-src https://fonts.gstatic.com`). The runtime
+implements the actions, the hash router (`#screen`, with optional `?modal=..&tab.<id>=..&s.<key>=..&theme=..&scenario=..`
+state), dialogs with focus trap and Esc, keyboard tabs and accordion, table sort/filter/paginate, form validation,
+toasts, simulated loading and the controls bar. The only storage use is the owner's controls preference in
+`localStorage`, wrapped in `try/catch`.
+
 ## Image to prompt (ADR 0016)
 
 Nothing is stored; images and text are processed in memory. Errors use the standard shape.

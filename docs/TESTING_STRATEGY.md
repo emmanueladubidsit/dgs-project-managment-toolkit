@@ -118,6 +118,45 @@ word for word, audio deleted after transcription, no temporary files left.
 - **Not covered:** the parser has not been run on the owner's own design systems; real-world Markdown may read
   worse than the samples. The WCAG ratios match the specification's formula, not a second tool.
 
+## Design documents (`test_design_document.py`, `test_design_render.py`, `tests/browser/check_runtime.mjs`)
+
+- **Registry and schema:** all 31 components present; props, options, defaults, children and action tables are
+  internally consistent; layout props are flow-based with scale names and role names only; `GET /design-components`
+  returns exactly the registry (shape asserted, including list item fields, `table-data` and `chart-data`).
+- **Spec validation, every rejection class with its exact path:** unknown type, property, field and action; invalid
+  enum; HTML, `</script>`, `javascript:`, `url()`, entities and control characters in every text position (title,
+  screen name, props, lists, table cells, chart labels, toasts); colour literals, `px` spacing and widths; `style`,
+  `class`, `html`, `src` and event props; unsafe and dangling links (including inside inline text); image `src`
+  and missing alt; depth 9, 2,001 components, 41 screens, duplicate and malformed ids, over-long text, a spec over 1
+  MB; children rules (tabs, accordion, columns count); table row width, chart shape (pie with negatives, NaN, bool),
+  input options, pattern presets, `match` references; actions with unknown types, extra fields (`code`, `script`),
+  wrong event, dangling screen or node targets, wrong-type targets, tabs that do not belong, too many actions; the error
+  list is capped at 50.
+- **Starters:** each of the five validates; together they use every component and every action type.
+- **API:** validate, preview (HTML returned, **nothing stored**), create (422 with paths, 413, 404), list, get,
+  patch (re-attach, snapshot refresh on save), duplicate, delete, the `detached` flag after the design system is
+  deleted (the document still renders from its snapshot), live theme while attached, render headers
+  (attachment, `nosniff`, filename), `format=docx` 422, request guard (415, 403). Migration 0012: `alembic check`,
+  downgrade, upgrade, column types and `ON DELETE SET NULL`. Tests use `dgs_workspace_test` only.
+- **Renderer:** every starter renders every node id, ids unique, `for`/`aria-*` references resolve, landmarks;
+  the CSP hash equals the SHA-256 of the one embedded script and the script equals the runtime file; no handler,
+  `style`, `javascript:` or external-resource markup; **no literal colour outside the token block** and no
+  undefined CSS variable; dark block and `prefers-color-scheme` only when a dark set exists; wireframe, density,
+  viewport and controls-bar attributes; `web_fonts` off means no `http` anywhere outside the validation regex, on adds
+  exactly the two Google hosts to the CSP; escaping of hostile text in content and attributes; hostile theme values
+  (CSS and tag injection, bad fonts) never reach the page; bypassed validation still cannot inject; charts are
+  accessible SVG with a hidden data table (bar, line, pie, donut, edge cases); the runtime contains none of
+  `eval`, `Function`, `innerHTML`, `fetch`, `XMLHttpRequest` and similar.
+- **Runtime in a real browser:** `check_runtime.mjs` loads rendered starters over `file://` in headless Chromium
+  through `frontend/node_modules/playwright-core` and checks navigation and back, aria-current, dialog open/close with
+  focus trap and focus return, Esc, tab and accordion keyboard operation, `show_if`, table sort/filter/paginate/add/
+  remove and the empty/error scenarios with retry, form validation messages and disabled-until-valid, submit outcome
+  then navigation, toast, simulated loading, controls bar (theme, wireframe, density, hide, hash state), no console
+  errors, and no horizontal overflow at 390 px on every screen of every starter. The pytest wrapper skips cleanly
+  when `node`, `playwright-core` or Chromium is missing.
+- **Not covered:** Firefox and Safari; real touch input; screen-reader output; very large documents in a browser;
+  prototype appearance judged by a person; the editor (a later frontend slice); Word (slice 2c).
+
 ## Frontend (`frontend/src/**/*.test.tsx`)
 
 British date formatting and local-date parsing; status/priority badges and their accessible
