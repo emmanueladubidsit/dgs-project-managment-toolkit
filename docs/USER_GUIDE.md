@@ -293,6 +293,23 @@ and nothing is cloned or copied: the folder is read in place and never changed o
    private repository** and contain file paths from the repository, so share them with care. The file is
    named after the folder (`<name>-repository-review.<ext>`), never its full path.
 
+## 14a. Image to prompt
+
+Open **Image to prompt** to turn a screenshot or photo into a ready-to-use prompt. Drop or paste an
+image (PNG, JPEG, WebP, GIF or BMP, up to 10 MB), choose how to read it, add your own thoughts, pick
+a template (Summarise, Explain, Rewrite, Extract structured data, Review code or config, Translate,
+Custom) and copy the result into the AI tool you use.
+
+- **Local text reading** (default) runs on this computer; the image never leaves it. Handwriting and
+  dense tables read poorly; lines read with low confidence are marked. The first use is slower.
+- **AI vision** sends the image to your configured AI service and can also describe it. The page
+  names the service; a service that is not on this computer needs you to tick a confirmation.
+  It is unavailable in copy-and-paste mode.
+- **Refine with AI** gives a draft labelled *AI draft — awaiting review*; nothing is replaced until you accept it.
+- A warning appears if the text looks like it contains a password, key or token (line and kind only).
+  Always read the text before pasting it elsewhere; images can hold other people's data.
+- Nothing is saved: the image and text are not stored, so copy your prompt before leaving the page.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

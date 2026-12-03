@@ -18,6 +18,7 @@ covers every HTTP request (all `/api` routes including health, plus `/docs`):
      (a cross-site form or text/plain request cannot set it without a CORS pre-flight),
      except the explicit CONTENT_TYPE_EXEMPTIONS below.       -> 415 unsupported_media_type
 
+The image upload (`/api/image-prompt/extract`) takes multipart and is capped at 11 MB of body.
 Every exemption is listed here and in docs/SECURITY_AND_PRIVACY.md; there is no blanket one.
 Missing or wrong tokens on exempt routes are still refused by the route (401)."""
 
@@ -43,7 +44,13 @@ EXTENSION_ROUTES: tuple[tuple[str, re.Pattern], ...] = (
 CONTENT_TYPE_EXEMPTIONS: tuple[tuple[str, re.Pattern, frozenset[str] | None], ...] = (
     ("POST", re.compile(r"^/api/voice/notes/?$"), frozenset({"multipart/form-data"})),
     ("POST", re.compile(r"^/api/claude/events/?$"), None),
+    # Image to prompt (ADR 0016): one upload route; Host/Origin checks above still apply.
+    ("POST", re.compile(r"^/api/image-prompt/extract/?$"), frozenset({"multipart/form-data"})),
 )
+
+# Largest request body accepted on the image upload route (10 MB image + form overhead).
+IMAGE_UPLOAD_ROUTE = re.compile(r"^/api/image-prompt/extract/?$")
+IMAGE_UPLOAD_MAX_BODY = 11 * 1024 * 1024
 
 _REFUSED = "This request was refused."
 
@@ -94,6 +101,10 @@ def check(method: str, path: str, headers: dict[str, list[str]]) -> tuple[int, s
         media = (headers.get("content-type") or [""])[0].split(";", 1)[0].strip().lower()
         if media != "application/json" and not _content_type_exempt(method, path, media, headers):
             return 415, "unsupported_media_type", "Send the request body as application/json."
+    if method == "POST" and IMAGE_UPLOAD_ROUTE.match(path):
+        length = (headers.get("content-length") or [""])[0].strip()
+        if length.isdigit() and int(length) > IMAGE_UPLOAD_MAX_BODY:
+            return 413, "image_too_large", "The image is larger than 10 MB. Use a smaller picture."
     return None
 
 

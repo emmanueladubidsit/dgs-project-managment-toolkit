@@ -41,7 +41,7 @@ EXTENSION = {
     ("POST", f"/api/projects/{ID}/files/preview"),
     ("POST", f"/api/projects/{ID}/files/write"),
 }
-MULTIPART = {("POST", "/api/voice/notes")}
+MULTIPART = {("POST", "/api/voice/notes"), ("POST", "/api/image-prompt/extract")}
 HOOK = {("POST", "/api/claude/events")}
 JSON_ROUTES = [(m, p) for m, p in WRITE if (m, p) not in MULTIPART | HOOK]
 
@@ -294,7 +294,11 @@ def test_the_installed_hook_command_sends_json_and_passes_the_guard(client):
 
 def test_the_documented_exemptions_are_exactly_these():
     listed = {(m, p.pattern) for m, p, _ in request_guard.CONTENT_TYPE_EXEMPTIONS}
-    assert listed == {("POST", r"^/api/voice/notes/?$"), ("POST", r"^/api/claude/events/?$")}
+    assert listed == {
+        ("POST", r"^/api/voice/notes/?$"),
+        ("POST", r"^/api/claude/events/?$"),
+        ("POST", r"^/api/image-prompt/extract/?$"),
+    }
     assert len(request_guard.EXTENSION_ROUTES) == 3
 
 

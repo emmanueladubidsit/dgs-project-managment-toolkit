@@ -227,10 +227,31 @@ first attempt. Level = 1 + floor(sqrt(XP / 50)); level *n*+1 begins at 50 × *n*
 | `GET` | `/api/privacy/names` | Get Names |
 | `PUT` | `/api/privacy/names` | Put Names |
 
+## Image to prompt (ADR 0016)
+
+Nothing is stored; images and text are processed in memory. Errors use the standard shape.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/image-prompt/status` | `{ local_ocr, ai_vision: { available, reason, service_label, locality: loopback/remote/none } }` |
+| `GET` | `/api/image-prompt/templates` | `[{ id, name, description }]` (summarise, explain, rewrite, extract, review, translate, custom) |
+| `POST` | `/api/image-prompt/extract` | multipart `file`, `engine` (`local`/`ai_vision`), `confirm_remote`, `describe`; returns `{ engine, text, lines: [{text, confidence}], description, width, height, warnings, secret_hits: [{line, type}] }` |
+| `POST` | `/api/image-prompt/build` | JSON `{ template_id, extracted_text, thoughts, description?, attach_reminder }`; returns `{ prompt, secret_hits }` (lines refer to the extracted text) |
+| `POST` | `/api/image-prompt/refine` | JSON `{ prompt, manual_response? }`; returns `{ prompt, label: "AI draft — awaiting review" }` or `{ needs_manual, prompt }` in copy-and-paste mode |
+
+Error codes on `extract`: `unsupported_image_type` (415), `image_too_large` (413, over 10 MB or 40
+megapixels), `unreadable_image` (400), `ocr_unavailable` / `ocr_timeout` / `ocr_failed`,
+`ai_vision_unavailable` (409), `remote_confirmation_required` (409), `ai_unavailable` (503).
+For `ai_vision` lines have `confidence: null` (the service gives none). `width` and `height` are the
+original upload's size; a longer side is reduced to 4,000 px before reading and a warning says so.
+
 ## Uploads
 
 `POST /api/voice/notes` takes `multipart/form-data` (`audio`, `title`, optional `project_id`).
 Accepted types: WebM, Ogg, MP4/M4A, MP3, WAV, AIFF; maximum size `MAX_UPLOAD_MB` (default 50).
 Returns 503 `transcription_unavailable` when no provider is configured — nothing is stored.
+
+`POST /api/image-prompt/extract` takes `multipart/form-data` (see above); PNG, JPEG, WebP, GIF (first
+frame) and BMP by signature, at most 10 MB (the guard refuses a declared body over 11 MB with 413).
 
 To regenerate this table: `curl -s localhost:8010/openapi.json` and list `paths`.

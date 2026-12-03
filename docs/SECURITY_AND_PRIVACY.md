@@ -94,6 +94,41 @@ change.
 These are native (C) extensions: containment relies on the size cap, the per-file time budget and
 the single background worker. Re-check release age, advisories and licences before upgrading.
 
+## Image to prompt: dependencies, image handling and AI vision (ADR 0016)
+
+**New dependency tree** (resolved and pinned with hashes in `backend/uv.lock`, 3 December 2026;
+licences read from the installed package metadata): `rapidocr` 3.10.0 (Apache-2.0),
+`opencv-python-headless` 4.13.0.92 (Apache-2.0; pinned explicitly because the resolver would
+otherwise take a two-week-old 5.1.0.95), `pillow` 13.0.0 (MIT-CMU, now a direct requirement),
+`shapely` 2.2.0 (BSD-3-Clause), `pyclipper` 1.4.0 (MIT), `omegaconf` 2.4.0 (BSD), `requests` 2.34.2
+(Apache-2.0), `urllib3` 2.8.0 (MIT), `colorlog` 6.12.0 (MIT), `six` 1.17.0 (MIT). `onnxruntime` and
+`numpy` were already present. `python-multipart` (Apache-2.0) was already a dependency. All are
+permissive; none was audited beyond licence, version and lock-file hashes.
+
+- **No download, no network.** The OCR models ship inside the `rapidocr` wheel
+  (`PP-OCRv6_det_small`, `PP-OCRv6_rec_small`, the classifier). The code checks the three files exist
+  before starting the engine and refuses with a clear message if not, so rapidocr's downloader is never
+  reached. A test blocks socket connections while OCR runs. `requests` is installed only because
+  rapidocr imports it.
+- **Images are untrusted.** Type by file signature (PNG, JPEG, WebP, GIF first frame, BMP); SVG, HTML
+  and text renamed to `.png` are refused. 10 MB cap (also a declared-body cap in the request guard),
+  40-megapixel cap checked from the header before decoding plus Pillow's decompression-bomb guard,
+  truncated files refused, metadata dropped by re-creating a flat RGB copy, long side reduced to 4,000
+  px. OCR runs in a worker thread with a 60 s limit (a stuck run is abandoned, not killed; the thread
+  ends with the process). Native decoders (Pillow, OpenCV, ONNX Runtime) still parse hostile input;
+  keep them updated.
+- **Nothing stored.** No table, file or history. The only record is the existing AI audit row
+  (feature, provider, model, sizes, duration), written only when AI vision or Refine is used; no
+  prompt, image or answer.
+- **AI vision egress.** The whole (metadata-free) image is sent to the configured service as a data
+  URI. A remote service needs `confirm_remote`; a loopback endpoint does not; manual and disabled
+  modes are unavailable. The page names the service first. It is never the default.
+- **Secret scan.** Extracted text is checked with the existing secret patterns; the response carries
+  line and type only. It is not complete, so the owner must review before pasting anywhere.
+- **Prompt safety.** Extracted text is placed in a delimited block labelled as copied from an image;
+  the delimiter inside the text is neutralised. This reduces, but cannot remove, prompt-injection
+  risk in the downstream tool.
+
 ## Known gaps
 
 - No authentication or authorisation (by design for the single-user MVP).
@@ -131,6 +166,7 @@ Decision of 3 December (owner): the localhost request protections that began on 
 | --- | --- | --- | --- |
 | Extension origin | `POST /api/clips`, `POST /api/projects/{id}/files/preview`, `POST /api/projects/{id}/files/write` | The "Keep to DGS" browser extension (ADR 0011) sends `Origin: chrome-extension://<id>` or `moz-extension://<id>`, which cannot be in `CORS_ORIGINS` (the id differs per install). | A non-empty `X-Workspace-Token` header must be present or the guard refuses `403`; the route's own check (`require_token`, 401 `invalid_token`) stays authoritative. Foreign web origins stay refused even with a token. Host and JSON rules unchanged. On every other route an extension origin is refused. |
 | Multipart body | `POST /api/voice/notes` | Audio upload uses `multipart/form-data` (file plus form fields). | Only `multipart/form-data` is permitted there; `text/plain` and form-urlencoded still get `415`. Host and Origin rules unchanged. |
+| Multipart body | `POST /api/image-prompt/extract` | Image upload (ADR 0016). | Only `multipart/form-data`; a declared body over 11 MB is refused `413 image_too_large`. Host and Origin rules unchanged; the other image-prompt routes stay JSON-only. |
 | Any content type | `POST /api/claude/events` | The Claude Code hook posts with `curl --data-binary`. The command we generate sends `Content-Type: application/json` (verified in `GET /api/claude/setup`), but copies installed earlier in users' settings files do not update, and curl defaults to form-urlencoded without the header. | A non-empty `X-Workspace-Token` must be sent (otherwise `415`) and the route validates it (`401`). A foreign `Origin` is still refused and Host is still checked. |
 
 ### Settings

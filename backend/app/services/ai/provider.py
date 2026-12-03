@@ -153,8 +153,11 @@ def complete(
     user: str,
     manual_response: str | None = None,
     max_tokens: int = 1500,
+    image_data_uri: str | None = None,
 ) -> str:
-    """Run one chat completion with the configured provider."""
+    """Run one chat completion with the configured provider. `image_data_uri` (a `data:image/...`
+    URI) adds one image part to the user message for vision-capable OpenAI-compatible services;
+    copy-and-paste mode cannot carry an image, so it refuses (ADR 0016)."""
     cfg = load_config(db)
     prompt = f"{system}\n\n---\n\n{user}"
     started = time.monotonic()
@@ -175,6 +178,8 @@ def complete(
             "The AI assistant is turned off. Choose a provider in Administration → AI assistant."
         )
     if cfg.provider == "manual":
+        if image_data_uri:
+            raise AIError("Copy-and-paste mode cannot carry an image, so AI vision is unavailable.")
         raise ManualRequired(prompt)
     if not cfg.base_url or not cfg.model:
         raise AIError("Set the AI service address and model in Administration → AI assistant.")
@@ -182,9 +187,18 @@ def complete(
     if cfg.api_key:
         headers["Authorization"] = f"Bearer {cfg.api_key}"
         headers["api-key"] = cfg.api_key  # Azure OpenAI style; ignored by others
+    user_content: str | list[dict] = user
+    if image_data_uri:
+        user_content = [
+            {"type": "text", "text": user},
+            {"type": "image_url", "image_url": {"url": image_data_uri}},
+        ]
     body = {
         "model": cfg.model,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user_content},
+        ],
         "temperature": cfg.temperature,
         "max_tokens": max_tokens,
         "stream": False,

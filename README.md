@@ -98,6 +98,10 @@ Then open **http://localhost:3010**.
   applied to the owner's database on 3 December 2026; checked in a headless browser, not accepted) ([ADR 0013](docs/DECISIONS/0013-github-repository-analyzer.md),
   [0014](docs/DECISIONS/0014-repository-code-map-and-explorer.md),
   [0015](docs/DECISIONS/0015-local-repository-review-and-review-documents.md)).
+- **Image to prompt** *(backend implemented; interface in progress, awaiting owner acceptance)* — drop
+  or paste an image, read its text locally (bundled OCR, no network) or with your AI service's vision
+  (opt-in, confirmed if remote), add your thoughts and build a prompt from a template. Nothing is
+  stored ([ADR 0016](docs/DECISIONS/0016-image-to-prompt.md)).
 - **Privacy** — named individuals are masked as roles and secrets redacted in Claude reports,
   commit messages, AI prompts and exports.
 - **Global search** (⌘K / Ctrl+K) across projects, tasks, knowledge, methodologies, documents,

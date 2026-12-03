@@ -19,6 +19,42 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 3 December 2026 (night) — image to prompt, backend (ADR 0016)
+
+- **Implemented (backend only; the interface is a separate piece of work):** `/api/image-prompt`
+  `status`, `templates`, `extract`, `build`, `refine` per the ADR contract; services under
+  `backend/app/services/image_prompt/` (image safety, local OCR, AI vision, templates, builder, secret
+  check, refine); `services/ai/provider.py` `complete()` gained an optional `image_data_uri` (OpenAI
+  image part; refuses in copy-and-paste mode). The request guard allows multipart only on
+  `POST /api/image-prompt/extract` and refuses a declared body over 11 MB. No table, migration or file
+  on disk. New dependencies: `rapidocr` 3.10.0, `opencv-python-headless` 4.13.0.92 (pinned), `pillow`
+  (now explicit), plus `shapely`, `pyclipper`, `omegaconf`, `requests`, `urllib3`, `colorlog`, `six`
+  transitively; all permissive (see `SECURITY_AND_PRIVACY.md`).
+- **Verified:** backend `uv run pytest` 2189 passed; `ruff check` and `ruff format --check` clean.
+  Local OCR genuinely ran on a Pillow-generated image (read "Hello World 2026") with socket
+  connections blocked, using the bundled models. Type spoofing, size, pixel, metadata and downscale
+  limits, builder output for every template, secret hits without the value, AI vision gating and the
+  request guard for multipart are covered by tests.
+- **Not verified:** AI vision and Refine against any real model or remote service (a fake
+  OpenAI-compatible transport only); OCR quality on real screenshots, photos, handwriting or
+  non-English text; behaviour of a timed-out OCR run under load; the frontend; `make e2e`; the
+  Docker image build with the new native wheels (Linux wheels were not checked here).
+- **Open:** ADR 0016 stays "In progress" until the interface is built and accepted.
+
+### 3 December 2026 (night) — image to prompt, frontend and live check (ADR 0016)
+
+- **Frontend added:** `/image-prompt` page (drop, pick or paste an image; engine choice with remote
+  confirmation; editable extracted text with confidence and secret warnings; template and thoughts;
+  editable prompt with Copy and optional Refine with AI), nav item, and `api()` now passes `FormData`
+  through untouched. 13 new tests.
+- **Fixed after live check:** secret warnings were listed twice (extraction and build reported the same
+  place); they are now de-duplicated by line and type.
+- **Verified live:** API restarted and `web` rebuilt; a generated image was read by local OCR (about 99.7%
+  confidence), the secret warning appeared without echoing values, and the built prompt was copied to the
+  clipboard in a real browser; no console or network errors.
+- **Not verified:** AI vision and Refine against a real model; OCR on real screenshots, photos or
+  handwriting; drag-and-drop and real image paste; the Docker/Linux build with the new native wheels.
+
 ### 3 December 2026 (evening) — code map visual fixes
 
 - **Fixed:** the map now re-fits after a folder is expanded or collapsed (not on selection or XP

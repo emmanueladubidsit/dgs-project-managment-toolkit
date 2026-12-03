@@ -30,11 +30,13 @@ export async function api<T>(
   options: { method?: string; body?: unknown; query?: Query } = {},
 ): Promise<T> {
   let res: Response;
+  const isForm = typeof FormData !== "undefined" && options.body instanceof FormData;
   try {
     res = await fetch(`/api${path}${toSearch(options.query)}`, {
       method: options.method ?? "GET",
-      headers: options.body !== undefined ? { "Content-Type": "application/json" } : undefined,
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      // FormData (file uploads): the browser must set the multipart boundary itself, so no header here.
+      headers: options.body !== undefined && !isForm ? { "Content-Type": "application/json" } : undefined,
+      body: options.body === undefined ? undefined : isForm ? (options.body as FormData) : JSON.stringify(options.body),
     });
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the workspace server. Is the backend running?");

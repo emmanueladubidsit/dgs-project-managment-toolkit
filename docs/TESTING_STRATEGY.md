@@ -83,6 +83,21 @@ word for word, audio deleted after transcription, no temporary files left.
   run. Not verified: screen reader, dark theme/contrast of the dimmed "unexplored" state. Open
   visual issues are listed in the roadmap.
 
+## Image to prompt (`test_image_prompt.py`, guard cases in `test_request_guard_app_wide.py`)
+
+- Images are generated with Pillow in the tests; no binary fixtures are committed. Covered: signature
+  checks (text, SVG and HTML renamed `.png`), truncated file, over-size bytes, a 48-megapixel image
+  refused before decoding, EXIF stripping, downscaling, animated GIF, each allowed format.
+- Local OCR runs for real on a generated text image (two tests: service with sockets blocked, and the
+  API), plus missing-model and time-limit behaviour with fakes. Each template's built prompt, the
+  delimiter escape, secret hits without the value, vision gating (remote needs confirmation, loopback
+  does not, manual and disabled unavailable), the audit row, refine labelling and manual mode.
+- AI vision and Refine use a fake OpenAI-compatible transport (`httpx.MockTransport`). **Not
+  verified:** a real vision-capable model, or a real remote service.
+- Request guard: multipart accepted on the upload route with a good Host and Origin; refused with a bad
+  Origin or Host, with non-multipart bodies, on the other routes, and when the declared body is
+  oversized.
+
 ## Frontend (`frontend/src/**/*.test.tsx`)
 
 British date formatting and local-date parsing; status/priority badges and their accessible

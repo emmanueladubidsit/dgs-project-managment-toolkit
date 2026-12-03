@@ -11,6 +11,7 @@ from app.api import (
     clips,
     documents,
     exports,
+    image_prompts,
     knowledge,
     methodologies,
     planning,
@@ -115,5 +116,6 @@ for module in (
     tracker,
     clips,
     repo_analyses,
+    image_prompts,
 ):
     app.include_router(module.router, prefix="/api")
