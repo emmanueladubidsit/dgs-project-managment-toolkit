@@ -60,6 +60,15 @@ word for word, audio deleted after transcription, no temporary files left.
 
 ## Repository analyzer (`test_repo_analyzer.py`, `test_code_map.py`, `test_repo_review.py`, `test_repo_security.py`, `test_local_source.py`, `test_review_docs.py`)
 
+- **Review semantics (`test_review_semantics.py`, ADR 0019 A):** the rule registry (every rule id found in
+  the review package source must be registered and no registered rule may be unused; signal and advice are
+  always advisory; `finding()` refuses an unregistered rule), the stable key (path normalisation, line
+  independence), the verdict (FAIL, REVIEW_REQUIRED, PASS, waivers excluded, an unconfirmed gating defect
+  asks for review), the comparison buckets, the waiver API (defects refused with 409, reason and key
+  validation, owner default, un-waive, survival across a re-review, no cross-repository leakage, request guard
+  still applied), the Markdown and Word and PowerPoint documents, and migration 0014 (additive, down and up,
+  `alembic check` clean). Frontend: verdict text, chips, waive dialog (reason required, disabled for defects),
+  waived state and the comparison summary in `repo-review.test.tsx`.
 - **No network in tests.** Cloning is not exercised against GitHub; AI modes are tested with fakes,
   not a real model.
 - Fixture repositories are created under `backend/tests/_tmp_review`, inside `$HOME`, because

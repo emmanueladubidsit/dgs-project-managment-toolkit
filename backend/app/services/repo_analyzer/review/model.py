@@ -1,15 +1,32 @@
 """Finding shape and the review context shared by the rule modules. A finding never carries a
 secret value, a code body or a comment: only rule, text written by the rules, path and line."""
 
+import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from app.services.repo_analyzer import facts as facts_mod
 from app.services.repo_analyzer.review import thresholds as T
+from app.services.repo_analyzer.review.rules import classify
 
 SEVERITIES = ("critical", "high", "medium", "low")
 CATEGORIES = ("architecture", "quality", "security", "operations")
 CONFIDENCES = ("confirmed", "approximate")
+
+
+def normalise_path(path: str) -> str:
+    text = path.replace("\\", "/").strip()
+    while text.startswith("./"):
+        text = text[2:]
+    return text.strip("/").lower()
+
+
+def finding_key(rule_id: str, paths: list[str]) -> str:
+    """Stable key (ADR 0019 A4): rule id plus the first evidence path in sorted order, normalised.
+    Line numbers, counts and wording are left out so the key survives edits elsewhere in the
+    file. Several findings of one rule on one path are told apart in `review.run_review`."""
+    first = min((normalise_path(p) for p in paths), default="")
+    return hashlib.sha256(f"{rule_id}\x1f{first}".encode()).hexdigest()[:24]
 
 
 def finding(
@@ -24,9 +41,13 @@ def finding(
     occurrences: int | None = None,
 ) -> dict:
     rows = [{"path": p, "line": ln} for p, ln in (evidence or [])]
+    effect, tier = classify(rule_id)  # raises for a rule missing from the registry
     return {
         "id": "",  # assigned once all findings are sorted
         "rule_id": rule_id,
+        "effect": effect,
+        "tier": tier,
+        "key": finding_key(rule_id, [r["path"] for r in rows]),
         "category": category,
         "severity": severity,
         "title": title,

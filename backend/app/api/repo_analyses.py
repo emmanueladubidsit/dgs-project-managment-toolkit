@@ -17,7 +17,7 @@ from app.errors import AppError, conflict, not_found
 from app.models.repo_analysis import RUNNING_STATUSES, RepoAnalysis, RepoCodeGraph
 from app.services import privacy
 from app.services import repo_analyzer as svc
-from app.services.repo_analyzer import codemap, review_docs
+from app.services.repo_analyzer import codemap, review_docs, waivers
 from app.services.repo_analyzer.ai_gate import ai_notice
 from app.services.repo_analyzer.review import roadmap
 
@@ -92,6 +92,13 @@ class AnalysisOut(AnalysisSummary):
     prompt_pack: dict | None
     local_path: str | None = None
     ai_notice: dict | None = None
+    verdict: dict | None = None  # ADR 0019 A: from the open findings, with waivers applied
+    comparison: dict | None = None  # against the previous review of the same repository
+
+
+class WaiverIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=waivers.MAX_REASON)
+    owner: str | None = Field(default=None, max_length=100)
 
 
 def _get(db: Session, analysis_id: uuid.UUID) -> RepoAnalysis:
@@ -105,6 +112,9 @@ def _detail(db: Session, row: RepoAnalysis) -> AnalysisOut:
     out = AnalysisOut.model_validate(row)
     if row.source_kind == "local":
         out.ai_notice = ai_notice(db, row.ai_consent)
+    review_state = waivers.state(db, row)
+    if review_state:
+        out.verdict, out.comparison = review_state["verdict"], review_state["comparison"]
     return out
 
 
@@ -193,13 +203,47 @@ def get_review(analysis_id: uuid.UUID, db: Session = Depends(get_db)):
     svc.fail_stale(db)
     row = _get(db, analysis_id)
     review = _ready_review(row)
+    review_state = waivers.state(db, row) or {}
+    findings = review_state.get("findings", review.get("findings", []))
     return {
         **review,
-        "roadmap": roadmap.proposal(review.get("findings", [])),
+        "findings": findings,
+        "verdict": review_state.get("verdict"),
+        "comparison": review_state.get("comparison"),
+        "roadmap": roadmap.proposal([f for f in findings if not f.get("waiver")]),
         "source_kind": row.source_kind,
         "source_label": row.source_label,
         "analysis_status": row.status,
     }
+
+
+@router.put("/repo-analyses/{analysis_id}/review/findings/{key}/waiver")
+def waive_finding(
+    analysis_id: uuid.UUID,
+    key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}(-\d{1,3})?$")],
+    body: WaiverIn,
+    db: Session = Depends(get_db),
+):
+    """Accept or waive a finding with a reason (the owner defaults to 'owner'). A defect cannot
+    be waived (409 defect_not_waivable). Returns the new verdict and comparison."""
+    row = _get(db, analysis_id)
+    _ready_review(row)
+    waivers.waive(db, row, key, body.reason, body.owner)
+    new = waivers.state(db, row) or {}
+    return {"verdict": new.get("verdict"), "comparison": new.get("comparison")}
+
+
+@router.delete("/repo-analyses/{analysis_id}/review/findings/{key}/waiver")
+def unwaive_finding(
+    analysis_id: uuid.UUID,
+    key: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{24}(-\d{1,3})?$")],
+    db: Session = Depends(get_db),
+):
+    row = _get(db, analysis_id)
+    _ready_review(row)
+    waivers.unwaive(db, row, key)
+    new = waivers.state(db, row) or {}
+    return {"verdict": new.get("verdict"), "comparison": new.get("comparison")}
 
 
 @router.get("/repo-analyses/{analysis_id}/review/export")
@@ -216,7 +260,7 @@ def export_review(
     if row.status != "done":
         raise conflict("Wait for the analysis to finish before exporting.", "review_not_ready")
     graph = db.scalar(select(RepoCodeGraph).where(RepoCodeGraph.analysis_id == analysis_id))
-    doc = review_docs.build(row, graph)
+    doc = review_docs.build(row, graph, waivers.state(db, row))
     try:
         content = review_docs.render(format, doc, lambda text: privacy.clean(db, text) or "")
     except Exception as e:  # noqa: BLE001 — a document failure must not leak details

@@ -3,9 +3,20 @@ person to review. The source is a public GitHub repository or a local folder rea
 Never stores source code, secret values or author names."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -93,4 +104,29 @@ class RepoExplorerProgress(IdMixin, Base):
         DateTime(timezone=True),
         default=lambda: datetime.now().astimezone(),
         onupdate=lambda: datetime.now().astimezone(),
+    )
+
+
+class RepoFindingWaiver(IdMixin, Base):
+    """A waiver of one review finding (ADR 0019 A). Keyed by repository identity and the stable
+    finding key, not by analysis, so it survives a re-review and deleting an analysis. Holds the
+    owner's reason only — never source text. Defects cannot be waived (enforced by the API)."""
+
+    __tablename__ = "repo_finding_waivers"
+    __table_args__ = (
+        UniqueConstraint("source_kind", "repo_identity", "finding_key"),
+        CheckConstraint("source_kind IN ('github', 'local')", name="source_kind"),
+    )
+
+    source_kind: Mapped[str] = mapped_column(String(10))
+    # GitHub: the canonical repository URL. Local: "local:" + SHA-256 of the folder path, so the
+    # table never holds a path.
+    repo_identity: Mapped[str] = mapped_column(String(300), index=True)
+    finding_key: Mapped[str] = mapped_column(String(40))
+    rule_id: Mapped[str] = mapped_column(String(100))
+    reason: Mapped[str] = mapped_column(Text)
+    owner: Mapped[str] = mapped_column(String(100))
+    waived_on: Mapped[date] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now().astimezone()
     )

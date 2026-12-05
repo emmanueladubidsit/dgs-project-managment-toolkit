@@ -2,24 +2,27 @@
 // The Review tab of a repository analysis (ADR 0015) and the review document downloads.
 // Everything derived from the repository (titles, paths, explanations, evidence, AI commentary) is
 // rendered as plain text through React: no HTML, no links and no markdown from repository text.
-import { AlertTriangle, ChevronDown, ChevronRight, CircleAlert, Copy, Download, Info, Loader2, Lock, OctagonAlert, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Copy, Download, Gavel, Info, Loader2, Lock, OctagonAlert, RefreshCw, Search, ShieldCheck, ShieldX, Undo2 } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ExportMenu } from "@/components/ai";
 import { EmptyState, ErrorState, LoadingState, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
-import { useRepoReview } from "@/lib/queries-library";
+import { useRepoReview, useUnwaiveFinding, useWaiveFinding } from "@/lib/queries-library";
 import {
-  aiMethodText, CATEGORIES, CATEGORY_LABEL, CONFIDENCE_LABEL, CONFIDENCES, CONFIDENTIAL_REMINDER, countRows,
+  aiMethodText, canWaive, CATEGORIES, CATEGORY_LABEL, CONFIDENCE_LABEL, CONFIDENCES, CONFIDENTIAL_REMINDER, countRows,
+  EFFECT_HELP, EFFECT_LABEL, reasonProblem, TIER_LABEL, VERDICT_HELP, VERDICT_LABEL, waiveBlockedReason,
   downloadState, EXPORT_FORMATS, evidenceText, exportErrorMessage, fetchReviewDocument, filterFindings, isFiltered,
   labelOf, NO_FILTER, reviewLoadProblem, saveBlob, SEVERITIES, SEVERITY_LABEL,
   type ExportFormat, type FindingFilter,
 } from "@/lib/repo-review";
 import { isLocalSource } from "@/lib/repo-analysis";
-import type { RepoAnalysis, RepoAnalysisSummary, RepoReview, ReviewFinding, ReviewRoadmap } from "@/lib/types";
+import type { RepoAnalysis, RepoAnalysisSummary, RepoReview, ReviewComparison, ReviewFinding, ReviewRoadmap, ReviewVerdict } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type DownloadSource = Pick<RepoAnalysisSummary, "id" | "status" | "review_status" | "source_kind" | "source_label">;
@@ -128,6 +131,137 @@ export function ReviewCounts({ summary }: { summary: RepoReview["summary"] }) {
   );
 }
 
+// ------------------------------------------------------------ verdict, chips, waivers (ADR 0019 A)
+const VERDICT_ICON = { FAIL: ShieldX, REVIEW_REQUIRED: AlertTriangle, PASS: ShieldCheck } as const;
+const VERDICT_TONE = {
+  FAIL: "border-destructive/60 bg-destructive/5", REVIEW_REQUIRED: "border-warning/60 bg-warning/5", PASS: "border-success/60 bg-success/5",
+} as const;
+
+/** Verdict as text plus an icon, never colour alone. No score: the reasons say which rules drove it. */
+export function VerdictBadge({ verdict }: { verdict: ReviewVerdict }) {
+  const Icon = VERDICT_ICON[verdict.verdict] ?? Info;
+  return (
+    <section aria-labelledby="review-verdict" className={cn("mb-4 rounded-xl border-2 p-4", VERDICT_TONE[verdict.verdict])}>
+      <h2 id="review-verdict" className="flex items-center gap-2 text-sm font-semibold">
+        <Icon className="size-5" aria-hidden /> Verdict: <span data-testid="verdict-text">{labelOf(VERDICT_LABEL, verdict.verdict)}</span>
+      </h2>
+      <p className="mt-1 text-sm">{labelOf(VERDICT_HELP, verdict.verdict)}</p>
+      {verdict.reasons.length > 0 && (
+        <>
+          <p className="mt-2 text-xs font-medium">Driven by these rules</p>
+          <ul className="list-disc pl-5 text-xs">
+            {verdict.reasons.map((r) => <li key={r.key} className="break-all">{r.rule_id} <span className="text-muted-foreground">({r.id})</span></li>)}
+          </ul>
+        </>
+      )}
+      {verdict.waived > 0 && <p className="mt-2 text-xs text-muted-foreground">{verdict.waived} waived finding{verdict.waived === 1 ? "" : "s"} excluded from the verdict.</p>}
+      <p className="mt-2 text-xs text-muted-foreground">Computed from the rules, not a score. Advisory findings never change it.</p>
+    </section>
+  );
+}
+
+export function EffectChips({ f }: { f: ReviewFinding }) {
+  if (!f.effect) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      <span title={labelOf(EFFECT_HELP, f.effect)} className="rounded-md border px-1.5 py-0.5 font-medium">Effect: {labelOf(EFFECT_LABEL, f.effect)}</span>
+      {f.tier && <span className="rounded-md border px-1.5 py-0.5">Tier: {labelOf(TIER_LABEL, f.tier)}</span>}
+    </span>
+  );
+}
+
+function WaiveDialog({ f, analysisId, open, onOpenChange }: { f: ReviewFinding; analysisId: string; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const [reason, setReason] = useState("");
+  const [owner, setOwner] = useState("");
+  const waive = useWaiveFinding(analysisId);
+  const reasonId = useId();
+  const hintId = useId();
+  const problem = reasonProblem(reason);
+  const submit = () => {
+    if (problem || !f.key) return;
+    waive.mutate({ key: f.key, reason: reason.trim(), owner }, { onSuccess: () => { setReason(""); setOwner(""); onOpenChange(false); } });
+  };
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Waive this finding</DialogTitle>
+          <DialogDescription className="break-words">{f.title}. It stays visible as waived and no longer counts towards the verdict. Dated today.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <Label htmlFor={reasonId}>Reason (required)</Label>
+            <Textarea id={reasonId} value={reason} onChange={(e) => setReason(e.target.value)} rows={4} maxLength={1000} aria-describedby={hintId} aria-invalid={!!problem && reason.length > 0} />
+            <p id={hintId} className="text-xs text-muted-foreground">{problem || "Why is this acceptable? Others will read this."}</p>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`${reasonId}-owner`}>Owner</Label>
+            <Input id={`${reasonId}-owner`} value={owner} maxLength={100} placeholder="owner" onChange={(e) => setOwner(e.target.value)} />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button type="button" disabled={!!problem || waive.isPending} onClick={submit}>{waive.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Gavel aria-hidden />} Waive finding</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function WaiverControls({ f, analysisId }: { f: ReviewFinding; analysisId: string }) {
+  const [open, setOpen] = useState(false);
+  const unwaive = useUnwaiveFinding(analysisId);
+  const noteId = useId();
+  if (f.waiver) {
+    return (
+      <div className="space-y-1">
+        <p className="font-medium">Waived</p>
+        <p className="break-words">By {f.waiver.owner} on {f.waiver.waived_on}: {f.waiver.reason}</p>
+        <Button type="button" size="sm" variant="outline" disabled={unwaive.isPending} onClick={() => f.key && unwaive.mutate(f.key)}><Undo2 aria-hidden /> Remove waiver</Button>
+      </div>
+    );
+  }
+  const blocked = !canWaive(f);
+  return (
+    <div className="space-y-1">
+      <Button type="button" size="sm" variant="outline" disabled={blocked} aria-describedby={blocked ? noteId : undefined} onClick={() => setOpen(true)}><Gavel aria-hidden /> Waive…</Button>
+      {blocked && <p id={noteId} className="text-xs text-muted-foreground">{waiveBlockedReason(f)}</p>}
+      {open && <WaiveDialog f={f} analysisId={analysisId} open={open} onOpenChange={setOpen} />}
+    </div>
+  );
+}
+
+const COMPARISON_PARTS = [
+  ["new", "New"], ["fixed", "Fixed"], ["still_open", "Still open"], ["waived", "Waived"],
+] as const;
+
+/** Counts and titles since the previous review of the same repository (matched by rule and file). */
+export function ComparisonSummary({ comparison }: { comparison: ReviewComparison }) {
+  return (
+    <Section title="Since the previous review">
+      <p className="mb-3 text-xs text-muted-foreground">
+        Compared with the review of {formatDateTime(comparison.previous_reviewed_at)}, matched by rule and file, not by line.
+      </p>
+      <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        {COMPARISON_PARTS.map(([k, label]) => (
+          <div key={k} className="rounded-lg border p-2">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="text-lg font-semibold tabular-nums">{comparison[k].length}</dd>
+          </div>
+        ))}
+      </dl>
+      {(["new", "fixed"] as const).map((k) => comparison[k].length > 0 && (
+        <details key={k} className="mt-3 text-sm">
+          <summary className="cursor-pointer font-medium">{k === "new" ? "New findings" : "Fixed findings"} ({comparison[k].length})</summary>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {comparison[k].slice(0, 30).map((c) => <li key={c.key} className="break-words">{c.title} <span className="text-xs text-muted-foreground">({c.rule_id})</span></li>)}
+          </ul>
+        </details>
+      ))}
+    </Section>
+  );
+}
+
 // ------------------------------------------------------------ findings
 function CopyEvidence({ text }: { text: string }) {
   const copy = async () => {
@@ -141,7 +275,7 @@ function CopyEvidence({ text }: { text: string }) {
   return <Button type="button" size="sm" variant="ghost" onClick={copy} aria-label={`Copy ${text}`}><Copy aria-hidden /></Button>;
 }
 
-function FindingItem({ f }: { f: ReviewFinding }) {
+function FindingItem({ f, analysisId }: { f: ReviewFinding; analysisId: string }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
@@ -157,6 +291,8 @@ function FindingItem({ f }: { f: ReviewFinding }) {
               <span>{labelOf(CATEGORY_LABEL, f.category)}</span>
               <span>{labelOf(CONFIDENCE_LABEL, f.confidence)}</span>
               <span className="break-all">{f.id} · {f.rule_id}</span>
+              <EffectChips f={f} />
+              {f.waiver && <span className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-medium"><CheckCircle2 className="size-3.5" aria-hidden />Waived</span>}
             </span>
           </span>
         </button>
@@ -165,6 +301,7 @@ function FindingItem({ f }: { f: ReviewFinding }) {
         <div id={panelId} className="space-y-3 border-t p-3 text-sm">
           <dl className="space-y-2">
             <div><dt className="font-medium">Rule</dt><dd className="break-all">{f.rule_id}</dd></div>
+            {f.effect && <div><dt className="font-medium">Effect and tier</dt><dd>{labelOf(EFFECT_LABEL, f.effect)} ({labelOf(EFFECT_HELP, f.effect)}) · {labelOf(TIER_LABEL, f.tier ?? "")}</dd></div>}
             <div><dt className="font-medium">Confidence</dt><dd>{labelOf(CONFIDENCE_LABEL, f.confidence)}</dd></div>
             <div><dt className="font-medium">Explanation</dt><dd className="break-words whitespace-pre-wrap">{f.explanation}</dd></div>
             <div><dt className="font-medium">Recommendation</dt><dd className="break-words whitespace-pre-wrap">{f.recommendation}</dd></div>
@@ -182,6 +319,7 @@ function FindingItem({ f }: { f: ReviewFinding }) {
               </ul>
             )}
           </div>
+          <WaiverControls f={f} analysisId={analysisId} />
         </div>
       )}
     </li>
@@ -204,7 +342,7 @@ function FilterSelect({ label, value, onChange, options }: { label: string; valu
 
 const opts = (keys: readonly string[], labels: Record<string, string>) => keys.map((k) => ({ value: k, label: labels[k] ?? k }));
 
-export function FindingsList({ findings }: { findings: ReviewFinding[] }) {
+export function FindingsList({ findings, analysisId }: { findings: ReviewFinding[]; analysisId: string }) {
   const [filter, setFilter] = useState<FindingFilter>(NO_FILTER);
   const searchId = useId();
   const shown = filterFindings(findings, filter);
@@ -233,7 +371,7 @@ export function FindingsList({ findings }: { findings: ReviewFinding[] }) {
           {isFiltered(filter) && <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setFilter(NO_FILTER)}>Clear filters</Button>}
         </div>
       ) : (
-        <ul className="space-y-2" aria-label="Findings, most severe first">{shown.map((f) => <FindingItem key={f.id} f={f} />)}</ul>
+        <ul className="space-y-2" aria-label="Findings, most severe first">{shown.map((f) => <FindingItem key={f.id} f={f} analysisId={analysisId} />)}</ul>
       )}
     </Section>
   );
@@ -303,6 +441,8 @@ function ReviewBody({ review, analysis }: { review: RepoReview; analysis: RepoAn
         Rule-based and static: nothing from the repository was run. Generated {formatDateTime(review.generated_at)}.
         {" "}This is review material for you, not an acceptance decision.
       </p>
+      {review.verdict && <VerdictBadge verdict={review.verdict} />}
+      {review.comparison && <ComparisonSummary comparison={review.comparison} />}
       <Limitations review={review} />
       <Commentary commentary={review.commentary} />
       <ReviewCounts summary={review.summary} />
@@ -311,7 +451,7 @@ function ReviewBody({ review, analysis }: { review: RepoReview; analysis: RepoAn
           description="The rules for architecture, code quality, security hygiene and delivery readiness ran and raised nothing. That is not a guarantee: read what this review did not check above." />
       ) : (
         <>
-          <FindingsList findings={review.findings} />
+          <FindingsList findings={review.findings} analysisId={analysis.id} />
           <Roadmap roadmap={review.roadmap} />
         </>
       )}

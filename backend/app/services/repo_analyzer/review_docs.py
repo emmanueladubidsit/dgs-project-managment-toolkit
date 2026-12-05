@@ -18,6 +18,7 @@ from pptx.util import Inches, Pt
 from app.models.repo_analysis import RepoAnalysis, RepoCodeGraph
 from app.services import exports
 from app.services.repo_analyzer.review import roadmap
+from app.services.repo_analyzer.review import verdict as verdicts
 from app.services.repo_analyzer.review.model import CATEGORIES, SEVERITIES
 
 CONFIDENTIAL = "Confidential — describes a private repository"
@@ -121,6 +122,7 @@ class _View:
     row: RepoAnalysis
     review: dict
     graph: RepoCodeGraph | None
+    state: dict  # findings (with effect, tier, key, waiver), verdict, comparison (ADR 0019 A)
 
     @property
     def label(self) -> str:
@@ -136,7 +138,15 @@ class _View:
 
     @property
     def findings(self) -> list[dict]:
-        return self.review.get("findings", [])
+        return self.state["findings"]
+
+    @property
+    def verdict(self) -> dict:
+        return self.state["verdict"]
+
+    @property
+    def comparison(self) -> dict | None:
+        return self.state.get("comparison")
 
     def ai_text(self, key: str) -> str | None:
         section = (self.row.sections or {}).get(key) or {}
@@ -204,6 +214,20 @@ def _cover(v: _View) -> list[str]:
     return out
 
 
+VERDICT_TEXT = {
+    "FAIL": "FAIL — an open, non-waivable defect was found",
+    "REVIEW_REQUIRED": "REVIEW REQUIRED — a person must decide on the listed items",
+    "PASS": "PASS — no open defect or policy finding",
+}
+
+
+def _verdict_line(v: _View) -> str:
+    waived = v.verdict["waived"]
+    note = f" ({waived} finding(s) waived and excluded)" if waived else ""
+    text = VERDICT_TEXT[v.verdict["verdict"]]
+    return f"**Verdict: {text}**{note}. It is computed from the rules, not a score."
+
+
 def _executive(v: _View) -> list[str]:
     s = v.review["summary"]
     out = ["## 2. Executive summary", ""]
@@ -212,6 +236,9 @@ def _executive(v: _View) -> list[str]:
         "a critical issue must not be averaged away, so the counts below are the result.",
         "",
     ]
+    out += [_verdict_line(v), ""]
+    out += [f"- Driven by {_t(r['rule_id'])} ({r['id']})" for r in v.verdict["reasons"][:5]]
+    out += [""] if v.verdict["reasons"] else []
     out += _table(
         ["Severity", "Findings"],
         [[sev.capitalize(), str(s["by_severity"][sev])] for sev in SEVERITIES],
@@ -415,7 +442,7 @@ def _findings(v: _View) -> list[str]:
         out += _table(
             ["ID", "Category", "Finding", "Evidence (file:line)", "Confidence"],
             [
-                [f["id"], CATEGORY_LABELS[f["category"]], _t(f["title"], 140),
+                [f["id"], CATEGORY_LABELS[f["category"]], _t(f["title"], 140) + _waived_tag(f),
                  _evidence_cell(f), f["confidence"]]
                 for f in group
             ],
@@ -428,6 +455,39 @@ def _findings(v: _View) -> list[str]:
                 f"- **{f['id']} — {_t(f['title'])}.** {_t(f['explanation'], 600)} "
                 f"_Recommendation:_ {_t(f['recommendation'], 400)}"
             ]
+        out += [""]
+    return out
+
+
+def _waived_tag(f: dict) -> str:
+    w = f.get("waiver")
+    return (
+        f" [waived by {_t(w['owner'], 40)} on {w['waived_on']}: {_t(w['reason'], 120)}]"
+        if w
+        else ""
+    )
+
+
+def _changes(v: _View) -> list[str]:
+    c = v.comparison
+    if not c:
+        return []
+    out = [
+        "## Changes since the previous review",
+        "",
+        f"Compared with the review of {_t(c['previous_reviewed_at'][:10])} of the same repository, "
+        "matched by rule and file (not by line).",
+        "",
+    ]
+    out += _table(
+        ["New", "Fixed", "Still open", "Waived"],
+        [[str(len(c[k])) for k in ("new", "fixed", "still_open", "waived")]],
+    )
+    for key, label in (("new", "New"), ("fixed", "Fixed"), ("waived", "Waived")):
+        out += [f"### {label} ({len(c[key])})", ""]
+        out += [f"- {_t(f['rule_id'])}: {_t(f['title'], 140)}" for f in c[key][:20]] or ["- None."]
+        if len(c[key]) > 20:
+            out += [f"- … and {len(c[key]) - 20} more."]
         out += [""]
     return out
 
@@ -552,6 +612,7 @@ def _slides(v: _View) -> list[Slide]:
         Slide(
             "Executive summary",
             [
+                f"Verdict: {VERDICT_TEXT[v.verdict['verdict']]}",
                 f"{s['total']} finding(s); no overall score or grade",
                 "By severity: " + ", ".join(f"{s['by_severity'][x]} {x}" for x in SEVERITIES),
                 "By category: " + ", ".join(f"{s['by_category'][c]} {c}" for c in CATEGORIES),
@@ -605,6 +666,18 @@ def _slides(v: _View) -> list[Slide]:
             Slide("Top findings", table=(["ID", "Severity", "Finding", "Evidence"], rows))
         )
     grouped = roadmap.group(v.findings)
+    if v.comparison:
+        c = v.comparison
+        slides.append(
+            Slide(
+                "Changes since the previous review",
+                [f"{len(c[k])} {label}" for k, label in (
+                    ("new", "new"), ("fixed", "fixed"), ("still_open", "still open"),
+                    ("waived", "waived"),
+                )]
+                + [f"New: {_t(f['title'], 110)}" for f in c["new"][:3]],
+            )
+        )  # fmt: skip
     slides.append(
         Slide(
             "Roadmap (proposal for the reviewer)",
@@ -622,16 +695,25 @@ def _slides(v: _View) -> list[Slide]:
 
 
 # ------------------------------------------------------------------ public API
-def build(row: RepoAnalysis, graph: RepoCodeGraph | None = None) -> ReviewDocument:
-    """The review document for a finished analysis whose review is ready."""
-    v = _View(row, row.review, graph)
+def build(
+    row: RepoAnalysis, graph: RepoCodeGraph | None = None, state: dict | None = None
+) -> ReviewDocument:
+    """The review document for a finished analysis whose review is ready. `state` is
+    `waivers.state(...)` (waivers, verdict, comparison); without it the document shows the
+    findings as generated, with no waivers and no comparison."""
+    if state is None:
+        findings = verdicts.annotate([dict(f) for f in row.review.get("findings", [])])
+        for f in findings:
+            f["waiver"] = None
+        state = {"findings": findings, "verdict": verdicts.verdict(findings), "comparison": None}
+    v = _View(row, row.review, graph, state)
     title = f"{v.label} — repository review"
     subtitle = f"Rule-based review · {row.created_at:%d %B %Y}"
     if v.local:
         subtitle += f" · {CONFIDENTIAL}"
     lines = (
         _cover(v) + _executive(v) + _method(v) + _breakdown(v) + _architecture(v)
-        + _highlights(v) + _findings(v) + _roadmap(v) + _adoption(v) + _appendix(v)
+        + _highlights(v) + _findings(v) + _changes(v) + _roadmap(v) + _adoption(v) + _appendix(v)
     )  # fmt: skip
     slides = _slides(v)
     if v.local:

@@ -15,6 +15,7 @@ from app.services.repo_analyzer.review import (
     quality,
     scan,
     security,
+    verdict,
 )
 from app.services.repo_analyzer.review import thresholds as T
 from app.services.repo_analyzer.review.model import CATEGORIES, SEVERITIES, Context
@@ -89,7 +90,7 @@ def run_review(
         + operations.run(ctx)
         + dependencies.run(ctx)
     )
-    findings = _order(findings)
+    findings = verdict.annotate(_order(findings))
     limitations = list(LIMITATIONS) + ctx.scan_notes
     if not graph_ready:
         limitations.append(
@@ -106,6 +107,8 @@ def run_review(
         "generated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
         "summary": summarise(findings),
         "findings": findings,
+        # As generated, before any waiver; the API recomputes it with the owner's waivers.
+        "verdict": verdict.verdict(findings),
         "limitations": limitations,
         "metrics": {
             "files_walked": len(ctx.files),

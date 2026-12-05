@@ -247,6 +247,13 @@ export const useRepoReview = (id: string, enabled = true) =>
     enabled: enabled && !!id,
     refetchOnWindowFocus: false,
   });
+export const useWaiveFinding = (analysisId: string) =>
+  useAction(({ key, reason, owner }: { key: string; reason: string; owner: string }) =>
+    api<unknown>(`/repo-analyses/${analysisId}/review/findings/${key}/waiver`, { method: "PUT", body: { reason, owner: owner.trim() || null } }),
+    { success: "Finding waived." });
+export const useUnwaiveFinding = (analysisId: string) =>
+  useAction((key: string) => api<unknown>(`/repo-analyses/${analysisId}/review/findings/${key}/waiver`, { method: "DELETE" }),
+    { success: "Waiver removed." });
 export const useDeleteRepoAnalysis = () =>
   useAction((id: string) => api<void>(`/repo-analyses/${id}`, { method: "DELETE" }),
     { success: "Analysis deleted.", silent: true });

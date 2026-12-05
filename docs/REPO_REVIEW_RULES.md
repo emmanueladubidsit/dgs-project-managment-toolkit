@@ -148,6 +148,32 @@ A proposal for the human reviewer, derived by rule — not a decision.
 | Desirable | other medium findings |
 | Post-release improvement | low findings |
 
+## Effect, tier, verdict and waivers (ADR 0019 A, `review/rules.py`, `review/verdict.py`)
+
+Every rule is listed once in `review/rules.py` with an **effect** (`defect`, `policy`, `signal`, `advice`) and a
+**tier** (`gating`, `provisional`, `advisory`); signal and advice are always advisory, and a rule that is not in
+the registry cannot emit a finding (a test also compares the registry with the rule ids in the source).
+Severity and confidence are unchanged.
+
+| Effect and tier | Rules |
+|---|---|
+| defect, gating | `security.secret_pattern`, `security.eval_exec`, `security.shell_exec`, `security.tls_verification_disabled` |
+| defect, provisional | `architecture.import_cycle`, `dependencies.conflicting_versions` |
+| policy, gating | `security.env_file_present`, `security.key_file_present`, `security.credential_file_present`, `operations.no_licence` |
+| policy, provisional | `dependencies.no_lock_file`, `dependencies.wildcard_version`, `operations.unrecognised_licence` |
+| signal, advisory | the other security heuristics (`sql_concatenation`, `permissive_cors`, `debug_enabled`, `bind_all_interfaces`), the other architecture rules, the function length and complexity, large file and duplicate-name rules |
+| advice, advisory | `quality.todo_markers`, `quality.no_tests`, `quality.low_test_naming_coverage`, the other `operations.*` rules, `dependencies.unconstrained_version`, `dependencies.duplicated_manifests` |
+
+**Verdict:** FAIL if any open gating defect has confidence `confirmed`; REVIEW_REQUIRED if any open policy finding
+or provisional defect remains (an `approximate` gating defect, being an unconfirmed pattern match, counts here
+instead of failing); otherwise PASS. Advisory findings never drive it, waived findings are excluded, and the
+reasons list the rules that drove it. No score.
+**Stable key:** SHA-256 (first 24 hex characters) of the rule id and the first evidence path, sorted, lower-cased,
+with `\` turned into `/` and a leading `./` removed. Line numbers and wording are not used, so a waiver
+survives edits inside a file. Limit: when the file that comes first changes (for example the first of several
+files with a long function is fixed), the key changes and the item appears once as fixed and once as new.
+Several findings of one rule on one path get `-2`, `-3`.
+
 ## Review JSON
 
 `GET /api/repo-analyses/{id}/review` returns `summary` (`total`, `by_severity`, `by_category`),

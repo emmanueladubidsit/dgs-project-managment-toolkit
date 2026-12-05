@@ -15,6 +15,28 @@ export const CONFIDENCE_LABEL: Record<string, string> = {
   confirmed: "Confirmed by rule", approximate: "Approximate — verify",
 };
 
+// ADR 0019 A. Text, not colour, carries the meaning; the server computes every verdict.
+export const VERDICT_LABEL: Record<string, string> = { FAIL: "Fail", REVIEW_REQUIRED: "Review required", PASS: "Pass" };
+export const VERDICT_HELP: Record<string, string> = {
+  FAIL: "An open defect that cannot be waived was found. Fix it.",
+  REVIEW_REQUIRED: "A person must decide on the open policy or provisional items below.",
+  PASS: "No open defect or policy finding. Advisory findings may remain.",
+};
+export const EFFECT_LABEL: Record<string, string> = { defect: "Defect", policy: "Policy", signal: "Signal", advice: "Advice" };
+export const EFFECT_HELP: Record<string, string> = {
+  defect: "Something is broken. Cannot be waived.", policy: "A fact that needs a trust decision.",
+  signal: "A heuristic match; verify it.", advice: "Quality advice only.",
+};
+export const TIER_LABEL: Record<string, string> = { gating: "Gating", provisional: "Provisional", advisory: "Advisory" };
+export const MIN_WAIVER_REASON = 10;
+
+/** Defects can never be waived; a finding without an effect (an older review) cannot be waived either. */
+export const canWaive = (f: Pick<ReviewFinding, "effect" | "key">) => !!f.key && !!f.effect && f.effect !== "defect";
+export const waiveBlockedReason = (f: Pick<ReviewFinding, "effect" | "key">) =>
+  f.effect === "defect" ? "A defect cannot be waived. Fix it instead." : !f.key || !f.effect ? "This review predates waivers. Run a new review to waive findings." : "";
+export const reasonProblem = (reason: string) =>
+  reason.trim().length >= MIN_WAIVER_REASON ? "" : `Give a reason of at least ${MIN_WAIVER_REASON} characters.`;
+
 export const labelOf = (map: Record<string, string>, key: string) => map[key] ?? key;
 
 /** Lower is more severe; unknown severities sort last. */

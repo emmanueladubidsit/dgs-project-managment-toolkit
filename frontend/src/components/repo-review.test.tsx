@@ -239,3 +239,113 @@ describe("ReviewDownloads", () => {
     expect(await screen.findByText(/Cannot reach the workspace server/)).toBeInTheDocument();
   });
 });
+
+// ---------------------------------------------------------------- ADR 0019 A: verdict, waivers, comparison
+const withState = (o: Partial<RepoReview> = {}) => {
+  const base = review();
+  const extra = [
+    { effect: "defect", tier: "gating", key: "k1" },
+    { effect: "policy", tier: "gating", key: "k2" },
+    { effect: "advice", tier: "advisory", key: "k3" },
+  ];
+  return review({
+    findings: base.findings.map((f, i) => ({ ...f, ...extra[i], waiver: null })),
+    verdict: { verdict: "FAIL", reasons: [{ rule_id: "sec.secret", id: "F-001", key: "k1", drives: "FAIL", effect: "defect", tier: "gating", title: "Secret-like value" }], open_driving: 2, waived: 0 },
+    comparison: null, ...o,
+  });
+};
+
+describe("verdict, effect and tier", () => {
+  it("shows the verdict as text with its reasons, not a score", async () => {
+    apiMock.mockResolvedValue(withState());
+    const { container } = renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("heading", { name: /Verdict: Fail/ })).toBeInTheDocument();
+    expect(screen.getByText("Driven by these rules")).toBeInTheDocument();
+    expect(screen.getByText(/An open defect that cannot be waived/)).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/\d\s?%/);
+  });
+  it.each([["REVIEW_REQUIRED", "Review required"], ["PASS", "Pass"]] as const)("labels %s in words", async (name, label) => {
+    apiMock.mockResolvedValue(withState({ verdict: { verdict: name, reasons: [], open_driving: 0, waived: 2 } }));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByTestId("verdict-text")).toHaveTextContent(label);
+    expect(screen.getByText(/2 waived findings excluded/)).toBeInTheDocument();
+  });
+  it("shows effect and tier chips as text", async () => {
+    apiMock.mockResolvedValue(withState());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const list = await screen.findByRole("list", { name: /Findings, most severe first/ });
+    expect(within(list).getByText("Effect: Defect")).toBeInTheDocument();
+    expect(within(list).getAllByText("Tier: Gating")).toHaveLength(2);
+    expect(within(list).getByText("Effect: Advice")).toBeInTheDocument();
+  });
+  it("still renders a review stored before effects existed", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await screen.findByRole("list", { name: /Findings/ });
+    expect(screen.queryByText(/Effect:/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Verdict/ })).toBeNull();
+  });
+});
+
+describe("waiving", () => {
+  const open = async (title: string) => {
+    const list = await screen.findByRole("list", { name: /Findings, most severe first/ });
+    await userEvent.click(within(list).getByRole("button", { name: new RegExp(title) }));
+  };
+  it("disables waiving a defect and says why", async () => {
+    apiMock.mockResolvedValue(withState());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await open("Secret-like value");
+    const btn = screen.getByRole("button", { name: /Waive/ });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAccessibleDescription(/A defect cannot be waived/);
+  });
+  it("requires a reason, then sends the waiver and the owner", async () => {
+    apiMock.mockResolvedValue(withState());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await open("Import cycle");
+    await userEvent.click(screen.getByRole("button", { name: /Waive…/ }));
+    const submit = screen.getByRole("button", { name: "Waive finding" });
+    expect(submit).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Reason (required)"), "short");
+    expect(submit).toBeDisabled();
+    expect(screen.getByText(/at least 10 characters/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Reason (required)"), " but now long enough");
+    await userEvent.type(screen.getByLabelText("Owner"), "Ada");
+    expect(submit).toBeEnabled();
+    await userEvent.click(submit);
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/repo-analyses/a1/review/findings/k2/waiver",
+      { method: "PUT", body: { reason: "short but now long enough", owner: "Ada" } }));
+  });
+  it("shows a waived finding with who, when and why, and can remove the waiver", async () => {
+    const r = withState();
+    r.findings[1] = { ...r.findings[1], waiver: { reason: "Internal tool only", owner: "Ada", waived_on: "2026-12-05" } };
+    apiMock.mockResolvedValue(r);
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await open("Import cycle");
+    expect(screen.getAllByText("Waived").length).toBeGreaterThan(1);
+    expect(screen.getByText(/By Ada on 2026-12-05: Internal tool only/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Remove waiver/ }));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/repo-analyses/a1/review/findings/k2/waiver", { method: "DELETE" }));
+  });
+});
+
+describe("since the previous review", () => {
+  it("summarises new, fixed, still open and waived", async () => {
+    const item = (key: string, title: string) => ({ key, id: "F-009", rule_id: "q.x", severity: "low", title, effect: "advice", tier: "advisory" });
+    apiMock.mockResolvedValue(withState({
+      comparison: { previous_id: "p0", previous_reviewed_at: "2026-12-01T09:00:00Z", new: [item("n", "A brand new problem")], fixed: [item("f1", "Gone now"), item("f2", "Also gone")], still_open: [], waived: [item("w", "Waived one")] },
+    }));
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const region = (await screen.findByRole("heading", { name: "Since the previous review" })).closest("section")!;
+    expect(within(region).getByText("Fixed").nextElementSibling).toHaveTextContent("2");
+    expect(within(region).getByText("New").nextElementSibling).toHaveTextContent("1");
+    expect(within(region).getByText("A brand new problem")).toBeInTheDocument();
+  });
+  it("is absent for a first review", async () => {
+    apiMock.mockResolvedValue(withState());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await screen.findByRole("list", { name: /Findings/ });
+    expect(screen.queryByRole("heading", { name: "Since the previous review" })).toBeNull();
+  });
+});

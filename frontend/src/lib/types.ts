@@ -511,6 +511,22 @@ export interface ReviewFinding {
   id: string; rule_id: string; category: ReviewCategory | string; severity: ReviewSeverity | string;
   title: string; explanation: string; evidence: ReviewEvidence[]; occurrences: number;
   recommendation: string; confidence: ReviewConfidence | string;
+  // ADR 0019 A. Optional so a review stored before it still renders.
+  effect?: ReviewEffect | string; tier?: ReviewTier | string; key?: string; waiver?: ReviewWaiver | null;
+}
+export type ReviewEffect = "defect" | "policy" | "signal" | "advice";
+export type ReviewTier = "gating" | "provisional" | "advisory";
+export interface ReviewWaiver { reason: string; owner: string; waived_on: string }
+export type ReviewVerdictName = "FAIL" | "REVIEW_REQUIRED" | "PASS";
+export interface ReviewVerdict {
+  verdict: ReviewVerdictName;
+  reasons: { rule_id: string; id: string; key: string; drives: string; effect: string; tier: string; title: string }[];
+  open_driving: number; waived: number;
+}
+export interface ComparisonItem { key: string; id: string; rule_id: string; severity: string; title: string; effect: string; tier: string }
+export interface ReviewComparison {
+  previous_id: string; previous_reviewed_at: string;
+  new: ComparisonItem[]; fixed: ComparisonItem[]; still_open: ComparisonItem[]; waived: ComparisonItem[];
 }
 export interface ReviewCommentary { status: string; text: string; source: string; label?: string }
 // The server owns the grouping (backend review/roadmap.py); the client only renders it.
@@ -524,6 +540,7 @@ export interface RepoReview {
   method: { ai_allowed: boolean; ai_mode: string; ai_host: string | null; source_kind: string };
   commentary: ReviewCommentary | null; roadmap: ReviewRoadmap;
   source_kind: string; source_label: string | null; analysis_status: string;
+  verdict?: ReviewVerdict | null; comparison?: ReviewComparison | null;
 }
 
 // ---------------------------------------------------------------- code map and explorer (ADR 0014)

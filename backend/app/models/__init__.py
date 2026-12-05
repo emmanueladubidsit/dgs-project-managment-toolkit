@@ -21,7 +21,12 @@ from app.models.methodology import (
 )
 from app.models.planning import PlanNote, Report, WorkLog
 from app.models.project import Milestone, Project, ProjectStage, Workstream
-from app.models.repo_analysis import RepoAnalysis, RepoCodeGraph, RepoExplorerProgress
+from app.models.repo_analysis import (
+    RepoAnalysis,
+    RepoCodeGraph,
+    RepoExplorerProgress,
+    RepoFindingWaiver,
+)
 from app.models.system import AIInteraction, SystemSetting
 from app.models.task import Task, TaskActivity, TaskComment, TaskDependency
 from app.models.voice import Suggestion, VoiceNote
@@ -55,6 +60,7 @@ __all__ = [
     "RepoAnalysis",
     "RepoCodeGraph",
     "RepoExplorerProgress",
+    "RepoFindingWaiver",
     "Report",
     "Suggestion",
     "SystemSetting",

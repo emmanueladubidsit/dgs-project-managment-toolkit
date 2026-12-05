@@ -279,6 +279,21 @@ and nothing is cloned or copied: the folder is read in place and never changed o
    Open a finding to see the rule, explanation, recommendation and `file:line` evidence (with a copy button;
    paths are plain text, never links). **Confirmed by rule** is a certain match; **Approximate — verify**
    is a heuristic a person should check. The roadmap is a proposal for you as the reviewer, not a decision.
+   **Verdict.** Above the findings the review states a **verdict** in words and with an icon: **Fail** (an open
+   defect that cannot be waived), **Review required** (an open policy item or a provisional defect that a
+   person must decide on) or **Pass** (neither). It lists the rules that drove it. It is computed from the
+   rules and is not a score; advisory findings never change it. A defect found only by pattern matching
+   (marked Approximate) asks for review rather than failing outright. Each finding shows an **Effect**
+   (defect, policy, signal or advice) and a **Tier** (gating, provisional or advisory).
+   **Waiving.** Open a finding and choose **Waive…** to accept it. You must give a reason (at least 10
+   characters); the owner is free text and defaults to "owner"; the date is today. A waived finding stays
+   visible as **Waived**, is left out of the verdict, and **Remove waiver** undoes it. **Defects cannot be
+   waived** (the button is disabled and says so): fix them. A waiver belongs to the repository and the
+   finding, so it still applies when you review the same repository again. Waivers match by rule and file,
+   not by line, so moving code inside a file keeps the waiver, while moving it to another file does not.
+   **Since the previous review.** When the same repository (same GitHub link or same folder) was reviewed
+   before, the tab shows how many findings are new, fixed, still open or waived, and the downloaded
+   Word, PowerPoint and Markdown documents gain a **Changes since the previous review** section.
 5. **What this review did not check** is shown at the top of the tab. It is a static review: nothing in the
    repository is executed (no tests, linters, builds or scripts), no vulnerability or advisory lookup is
    made, call and inheritance links are approximate, test coverage is judged by file naming only, secret
