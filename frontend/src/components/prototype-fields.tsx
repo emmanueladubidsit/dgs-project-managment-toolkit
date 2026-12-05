@@ -11,6 +11,7 @@ import {
   allNodes, type ParsedIssue, type PropDef, type RegistryIndex, type Spec, type SpecNode,
 } from "@/lib/design-document";
 import { cn } from "@/lib/utils";
+import { ImageField } from "./prototype-image";
 
 export interface FieldCtx { idx: RegistryIndex; spec: Spec; selfId: string | null }
 type Obj = Record<string, unknown>;
@@ -208,6 +209,8 @@ export function PropField(p: FieldProps) {
         </Shell>
       );
     }
+    case "image-ref":
+      return <ImageField label={def.label} required={def.required} help={def.help} value={value} onChange={onChange} siblings={p.siblings} issues={own} />;
     case "list": return <ListField {...p} />;
     case "table-data": return <TableData {...p} />;
     case "chart-data": return <ChartData {...p} />;

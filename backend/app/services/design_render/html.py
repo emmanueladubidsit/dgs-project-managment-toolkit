@@ -12,6 +12,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from app.services.design_document import registry as R
+from app.services.design_document.images import ImageRecord, data_uri
 from app.services.design_document.inline import check_link, parse_inline
 from app.services.design_document.spec import normalise, validate_spec
 from app.services.design_render.charts import render_chart
@@ -66,9 +67,11 @@ def _classes(*names) -> str:
 
 
 class _Render:
-    def __init__(self, spec: dict, tokens: Tokens):
+    def __init__(self, spec: dict, tokens: Tokens, images: dict[str, ImageRecord] | None = None):
         self.spec = spec
         self.tokens = tokens
+        self.images = images or {}
+        self.warnings: list[str] = []
         self.overlays: list[str] = []
         self.screen_id = ""
         self.screens = {s["id"] for s in spec["screens"]}
@@ -78,7 +81,13 @@ class _Render:
         self, node: dict, cls: str, extra: dict | None = None, clickable: bool = False
     ) -> dict:
         props = node.get("props", {})
-        a: dict = {"id": f"n-{node['id']}", "class": cls}
+        # data-node / data-node-type let the runtime's feedback pins name the component clicked.
+        a: dict = {
+            "id": f"n-{node['id']}",
+            "class": cls,
+            "data-node": node["id"],
+            "data-node-type": node["type"],
+        }
         if extra:
             a.update(extra)
         show_if = props.get("show_if")
@@ -275,13 +284,39 @@ class _Render:
         p = node["props"]
         asp = _enum(p.get("aspect"), ("1-1", "4-3", "16-9", "3-1"), "16-9")
         radius = p.get("radius")
-        cls = _classes("dgs-img", f"asp-{asp}", f"r-{radius}" if radius in R.RADIUS else None)
+        decorative = p.get("decorative") is True
+        alt = p.get("alt") or ""
         width = _enum(p.get("width"), R.WIDTH, "full")
-        box = _tag(
-            "div",
-            {"class": cls, "role": "img", "aria-label": p["alt"]},
-            f'<span class="dgs-img-label">{esc(p["alt"])}</span>',
-        )
+        base = ["dgs-img", f"asp-{asp}", f"r-{radius}" if radius in R.RADIUS else None]
+        image_id = p.get("image_id")
+        rec = self.images.get(image_id) if isinstance(image_id, str) else None
+        if image_id and rec is None:
+            self.warnings.append(
+                f"The image for component '{node['id']}' was not found; a placeholder is shown."
+            )
+        label = esc(alt or "Image")
+        if rec is not None:
+            fit = _enum(p.get("fit"), R.IMAGE_FITS, "cover")
+            img = _tag("img", {
+                "class": f"dgs-pic fit-{fit}", "src": data_uri(rec), "alt": "" if decorative else alt,
+                "role": "presentation" if decorative else None, "width": str(rec.width),
+                "height": str(rec.height), "decoding": "async"})  # fmt: skip
+            box = _tag(
+                "div",
+                {"class": _classes(*base, "has-pic")},
+                img + f'<span class="dgs-img-label">{label}</span>',
+            )
+        else:
+            box = _tag(
+                "div",
+                {
+                    "class": _classes(*base),
+                    "role": None if decorative else "img",
+                    "aria-label": None if decorative else alt,
+                    "aria-hidden": "true" if decorative else None,
+                },
+                f'<span class="dgs-img-label">{label}</span>',
+            )
         cap = _tag("figcaption", {}, esc(p["caption"])) if p.get("caption") else ""
         return _tag("figure", self.common(node, f"dgs-figure w-{width}"), box + cap)
 
@@ -562,6 +597,7 @@ class _Render:
         )
         wrap = _tag("div", {
             "class": "dgs-modal-wrap", "id": nid, "hidden": True, "data-modal": node["id"], "data-screen": self.screen_id,
+            "data-node": node["id"], "data-node-type": "modal",
             "data-size": _enum(p.get("size"), ("sm", "md", "lg"), "md"), "data-dismissible": "true" if dismiss else "false"},
             '<div class="dgs-backdrop" data-modal-backdrop></div>' + dialog)  # fmt: skip
         self.overlays.append(wrap)
@@ -763,6 +799,7 @@ def _controls(tokens: Tokens, settings: dict, web_fonts: bool) -> str:
                 "normal",
             ),
             f'<label class="chk"><input type="checkbox" data-control="wireframe"{" checked" if settings["wireframe_default"] else ""}> Wireframe</label>',
+            '<button type="button" data-feedback-toggle aria-pressed="false">Feedback</button>',
             '<button type="button" data-share>Copy share link</button>',
             '<label class="dgs-sr" for="dgs-share-field">Share link</label><input type="text" id="dgs-share-field" data-share-field readonly hidden>',
             '<button type="button" data-controls-hide>Hide controls</button>',
@@ -791,18 +828,23 @@ def _font_link(tokens: Tokens) -> str:
     return f'<link rel="stylesheet" href="{esc(href)}">'
 
 
-def render_html(spec: dict, theme: dict | None) -> tuple[str, list[str]]:
-    """-> ``(html, warnings)``. Raises ``RenderError`` if the spec is invalid."""
+def render_html(
+    spec: dict, theme: dict | None, images: dict[str, ImageRecord] | None = None
+) -> tuple[str, list[str]]:
+    """-> ``(html, warnings)``. Raises ``RenderError`` if the spec is invalid.
+
+    ``images`` maps image id to its stored record (``images.load_images``); an image component whose
+    id is not in it renders as the labelled placeholder with a warning."""
     issues = validate_spec(spec)
     if issues:
         raise RenderError(issues)
     spec = normalise(spec)
     settings = spec["settings"]
     tokens = build_tokens(theme)
-    r = _Render(spec, tokens)
+    r = _Render(spec, tokens, images)
     screens = "".join(r.screen(s, i == 0) for i, s in enumerate(spec["screens"]))
     web_fonts = bool(settings["web_fonts"]) and bool(tokens.web_font_families)
-    warnings = list(tokens.warnings)
+    warnings = list(tokens.warnings) + r.warnings
     if settings["web_fonts"] and not tokens.web_font_families:
         warnings.append(
             "Web fonts are on, but every font in the design system is a common system font; nothing is loaded."

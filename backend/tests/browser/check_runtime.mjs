@@ -252,5 +252,171 @@ await section(async () => {
   await ctx.close();
 });
 
+// ---- images, and feedback pins (slice 2c)
+const PIN_KEYS = ['n', 'screen', 'node_id', 'node_type', 'text', 'viewport', 'theme', 'state_hash'];
+async function openBar(page) { await page.evaluate(() => { document.querySelector('[data-controls-bar]').open = true; }); }
+async function closeBar(page) { await page.evaluate(() => { document.querySelector('[data-controls-bar]').open = false; }); }
+async function addPin(page, selector, text, position) {
+  await page.click(selector, position ? { position } : {});
+  await page.waitForSelector('.dgs-fb-editor');
+  await page.fill('#dgs-fb-text', text);
+  await page.click('.dgs-fb-editor >> text=Save pin');
+}
+function shapeOk(json) {
+  const top = Object.keys(json).sort().join(',') === 'created_at,document_title,pins,version' && json.version === 1 && typeof json.created_at === 'string' && !isNaN(Date.parse(json.created_at));
+  const pins = Array.isArray(json.pins) && json.pins.every((p, i) => Object.keys(p).join(',') === PIN_KEYS.join(',') && p.n === i + 1 && typeof p.text === 'string' && typeof p.viewport.w === 'number' && typeof p.viewport.h === 'number' && typeof p.state_hash === 'string');
+  return top && pins;
+}
+
+await section(async () => {
+  const { page, errors, ctx } = await open('pins');
+  await fast(page);
+  const img = await page.evaluate(() => { const i = document.querySelector('#n-pic img'); return i ? { ok: i.complete && i.naturalWidth > 0, alt: i.alt, src: i.src.slice(0, 22) } : null; });
+  check('image: the embedded data URI loads under the CSP', img && img.ok && img.src === 'data:image/png;base64,', JSON.stringify(img));
+  check('image: alt text is on the img', img && img.alt === 'A red square');
+  const deco = await page.evaluate(() => { const i = document.querySelector('#n-deco img'); return i ? { alt: i.getAttribute('alt'), role: i.getAttribute('role') } : null; });
+  check('image: decorative has empty alt and presentation role', deco && deco.alt === '' && deco.role === 'presentation', JSON.stringify(deco));
+  check('image: fit class is applied', (await page.getAttribute('#n-deco img', 'class')).includes('fit-contain'));
+  await openBar(page);
+  await page.check('[data-control="wireframe"]');
+  check('image: wireframe hides the picture and shows the placeholder label', (await page.evaluate(() => getComputedStyle(document.querySelector('#n-pic img')).display)) === 'none' && await visible(page, '#n-pic .dgs-img-label'));
+  await page.uncheck('[data-control="wireframe"]');
+  check('image: picture is back when wireframe is off', (await page.evaluate(() => getComputedStyle(document.querySelector('#n-pic img')).display)) !== 'none');
+
+  check('pins: components carry data-node and data-node-type', await page.evaluate(() => !!document.querySelector('#n-title[data-node="title"][data-node-type="heading"]') && !!document.querySelector('#n-pic[data-node="pic"][data-node-type="image"]') && !!document.querySelector('[data-modal="m1"][data-node="m1"]')));
+  check('pins: toggle starts off with the panel hidden', (await page.getAttribute('[data-feedback-toggle]', 'aria-pressed')) === 'false' && !(await visible(page, '.dgs-fb')));
+  await page.click('[data-feedback-toggle]');
+  await closeBar(page);
+  check('pins: toggle on shows the panel and sets state', (await page.getAttribute('[data-feedback-toggle]', 'aria-pressed')) === 'true' && await visible(page, '.dgs-fb') && (await page.getAttribute('html', 'data-feedback')) === 'true');
+  check('pins: aria-live region announces the mode', /Feedback mode on/.test(await page.textContent('[role="status"].dgs-sr')));
+
+  await addPin(page, '#n-title', 'Make this bigger', { x: 30, y: 8 });
+  const m1 = await page.locator('.dgs-pin[data-pin="0"]').boundingBox();
+  const h1 = await page.locator('#n-title').boundingBox();
+  check('pins: a click adds a numbered marker at the click position', (await page.locator('.dgs-pin').count()) === 1 && (await page.textContent('.dgs-pin')) === '1' && m1 && h1 && Math.abs(m1.x + m1.width / 2 - (h1.x + 30)) < 3 && Math.abs(m1.y + m1.height / 2 - (h1.y + 8)) < 3, JSON.stringify([m1, h1]));
+  check('pins: announcement and list entry', /Pin 1 added/.test(await page.textContent('[role="status"].dgs-sr')) && /Make this bigger/.test(await page.textContent('.dgs-fb ol')));
+  check('pins: focus moves to the new marker', await page.evaluate(() => document.activeElement.classList.contains('dgs-pin')));
+
+  await page.click('#n-go');
+  await page.waitForSelector('.dgs-fb-editor');
+  check('pins: while on, clicking a button pins instead of running its action', await visible(page, '#s-home') && !(await visible(page, '#s-other')));
+  check('pins: editor is a labelled dialog with the focus in the text box', (await page.getAttribute('.dgs-fb-editor', 'role')) === 'dialog' && await page.evaluate(() => document.activeElement.id) === 'dgs-fb-text');
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab');
+  check('pins: Tab stays inside the editor', await page.evaluate(() => !!document.activeElement.closest('.dgs-fb-editor')));
+  await page.keyboard.press('Escape');
+  check('pins: Esc cancels without adding a pin and returns focus', (await page.locator('.dgs-pin').count()) === 1 && (await page.locator('.dgs-fb-editor').count()) === 0 && await page.evaluate(() => document.activeElement.id) === 'n-go');
+
+  await page.focus('#n-go');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.dgs-fb-editor');
+  check('pins: Enter on a focused component opens the editor (action not run)', await visible(page, '#s-home'));
+  await page.keyboard.type('Label is unclear');
+  await page.keyboard.press('Control+Enter');
+  check('pins: keyboard-only pin saved as pin 2', (await page.locator('.dgs-pin').count()) === 2 && /Pin 2 added/.test(await page.textContent('[role="status"].dgs-sr')));
+  await page.click('#n-intro');
+  await page.waitForSelector('.dgs-fb-editor');
+  await page.fill('#dgs-fb-text', 'Third');
+  await page.click('.dgs-fb-editor >> text=Save pin');
+  await page.click('#n-openm');
+  await page.waitForSelector('.dgs-fb-editor');
+  await page.keyboard.press('Escape');
+  check('pins: while on the dialog stays closed (the action did not run)', !(await visible(page, '[data-modal="m1"]')));
+  check('pins: non-focusable text can be reached by keyboard (tab stop added)', await page.evaluate(() => document.querySelector('#n-intro').getAttribute('tabindex') === '0'));
+
+  // export
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+  await page.click('[data-fb-copy]');
+  await page.waitForTimeout(300);
+  let copied = null;
+  if (await visible(page, '.dgs-fb textarea')) copied = await page.inputValue('.dgs-fb textarea');
+  else copied = await page.evaluate(() => navigator.clipboard.readText()).catch(() => null);
+  let json = null; try { json = JSON.parse(copied); } catch (e) { /* reported below */ }
+  check('export: Copy feedback yields valid JSON (clipboard or text box)', !!json, String(copied).slice(0, 80));
+  check('export: JSON has exactly the documented shape', json && shapeOk(json) && json.pins.length === 3 && json.document_title === (await page.title()), JSON.stringify(json).slice(0, 300));
+  check('export: pin fields are filled in', json && json.pins[0].node_id === 'title' && json.pins[0].node_type === 'heading' && json.pins[0].screen === 'home' && json.pins[0].text === 'Make this bigger' && json.pins[0].theme === 'light' && json.pins[0].state_hash.startsWith('#home') && json.pins[0].viewport.w === 1100, JSON.stringify(json && json.pins[0]));
+  const [dl] = await Promise.all([page.waitForEvent('download', { timeout: 5000 }).catch(() => null), page.click('[data-fb-download]')]);
+  let dj = null; if (dl) { try { dj = JSON.parse((await import('node:fs')).readFileSync(await dl.path(), 'utf8')); } catch (e) { /* reported below */ } }
+  check('export: Download feedback saves feedback.json with the same shape', dl && dl.suggestedFilename() === 'feedback.json' && dj && shapeOk(dj) && dj.pins.length === 3, dl ? dl.suggestedFilename() : 'no download');
+
+  // edit, limit, delete, renumber
+  await page.click('.dgs-pin[data-pin="0"]');
+  await page.waitForSelector('.dgs-fb-editor');
+  check('pins: clicking a marker opens its comment for editing', (await page.inputValue('#dgs-fb-text')) === 'Make this bigger' && (await page.getAttribute('#dgs-fb-text', 'maxlength')) === '500');
+  await page.fill('#dgs-fb-text', 'x'.repeat(600));
+  await page.click('.dgs-fb-editor >> text=Save pin');
+  const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem('dgs-feedback:' + document.title)).map((p) => p.text.length));
+  check('pins: a comment is limited to 500 characters and saved to sessionStorage', stored[0] === 500 && stored.length === 3, JSON.stringify(stored));
+  await page.click('[data-fb-edit="1"]');
+  await page.waitForSelector('.dgs-fb-editor');
+  await page.fill('#dgs-fb-text', 'Label reworded');
+  await page.click('.dgs-fb-editor >> text=Save pin');
+  check('pins: edit from the list updates it', /Label reworded/.test(await page.textContent('.dgs-fb ol')) && /Pin 2 updated/.test(await page.textContent('[role="status"].dgs-sr')));
+  await page.click('[data-fb-del="0"]');
+  const left = await page.$$eval('.dgs-pin', (b) => b.map((x) => x.textContent));
+  check('pins: delete renumbers the rest', left.join(',') === '1,2' && /Pin deleted/.test(await page.textContent('[role="status"].dgs-sr')) && /^1\. /.test(await page.textContent('.dgs-fb ol li')), left.join(','));
+
+  // survives a reload in the same tab (sessionStorage), and follows the layout
+  await page.reload();
+  await openBar(page);
+  await page.click('[data-feedback-toggle]');
+  await closeBar(page);
+  check('pins: kept in sessionStorage across a reload', (await page.locator('.dgs-pin:visible').count()) === 2);
+  const toggleOff = async () => { await openBar(page); await page.click('[data-feedback-toggle]'); await closeBar(page); };
+  await toggleOff();
+  check('pins: toggling off hides markers and the panel and restores tab stops', (await page.locator('.dgs-pin:visible').count()) === 0 && !(await visible(page, '.dgs-fb')) && (await page.locator('[data-fb-tab]').count()) === 0 && (await page.getAttribute('html', 'data-feedback')) === 'false');
+  await page.click('#n-go');
+  check('pins: with Feedback off the prototype works normally', await visible(page, '#s-other') && !(await visible(page, '#s-home')));
+  check('pins: no console errors', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+// ---- no controls bar => no feedback toggle, panel or markers
+await section(async () => {
+  const { page, errors, ctx } = await open('nocontrols');
+  check('pins: absent when the controls bar is off', (await page.locator('[data-feedback-toggle], .dgs-fb, .dgs-pins').count()) === 0 && (await page.locator('[data-node]').count()) > 0);
+  check('pins: no console errors without controls', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+});
+
+// ---- reduced motion: markers do not animate
+await section(async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 }, reducedMotion: 'reduce' });
+  const page = await ctx.newPage();
+  await page.goto(pathToFileURL(path.join(dir, 'pins.html')).href);
+  await openBar(page); await page.click('[data-feedback-toggle]'); await closeBar(page);
+  await addPin(page, '#n-title', 'Motion');
+  const anim = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.dgs-pin')); return c.animationName + '|' + c.transitionDuration; });
+  check('pins: no animation on markers (reduced motion)', anim.startsWith('none|'), anim);
+  await ctx.close();
+});
+
+// ---- inside the app's sandboxed srcdoc iframe: no storage, no clipboard permission
+await section(async () => {
+  const fs = await import('node:fs');
+  const html = fs.readFileSync(path.join(dir, 'pins.html'), 'utf8');
+  const ctx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
+  const page = await ctx.newPage();
+  const pageErrors = [];
+  page.on('pageerror', (e) => pageErrors.push(String(e)));
+  await page.setContent('<!doctype html><title>host</title><iframe id="f" sandbox="allow-scripts" style="width:1000px;height:700px"></iframe>');
+  await page.evaluate((h) => { document.getElementById('f').srcdoc = h; }, html);
+  const frame = await (await page.waitForSelector('#f')).contentFrame();
+  await frame.waitForSelector('[data-feedback-toggle]', { state: 'attached' });
+  await frame.evaluate(() => { document.querySelector('[data-controls-bar]').open = true; });
+  await frame.click('[data-feedback-toggle]');
+  await frame.click('#n-title', { position: { x: 20, y: 6 } });
+  await frame.waitForSelector('.dgs-fb-editor');
+  await frame.fill('#dgs-fb-text', 'Inside the sandbox');
+  await frame.click('.dgs-fb-editor >> text=Save pin');
+  check('srcdoc iframe: pins work with sessionStorage unavailable', (await frame.locator('.dgs-pin').count()) === 1 && pageErrors.length === 0, pageErrors.join(' | '));
+  await frame.click('[data-fb-copy]');
+  await page.waitForTimeout(400);
+  const area = frame.locator('.dgs-fb textarea');
+  let sjson = null; try { sjson = JSON.parse(await area.inputValue()); } catch (e) { /* reported below */ }
+  check('srcdoc iframe: clipboard unavailable falls back to a text box holding the JSON', (await area.isVisible()) && sjson && shapeOk(sjson) && sjson.pins.length === 1 && sjson.pins[0].text === 'Inside the sandbox', String(await area.inputValue().catch(() => '')).slice(0, 80));
+  check('srcdoc iframe: storage was refused and handled', await frame.evaluate(() => { try { window.sessionStorage.getItem('x'); return false; } catch (e) { return true; } }));
+  await ctx.close();
+});
+
 await browser.close();
 console.log(JSON.stringify(results));

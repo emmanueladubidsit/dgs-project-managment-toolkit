@@ -154,8 +154,43 @@ word for word, audio deleted after transcription, no temporary files left.
   then navigation, toast, simulated loading, controls bar (theme, wireframe, density, hide, hash state), no console
   errors, and no horizontal overflow at 390 px on every screen of every starter. The pytest wrapper skips cleanly
   when `node`, `playwright-core` or Chromium is missing.
+- **Slice 2c, images and pins (`test_design_images.py`, additions to `test_design_document.py` and
+  `test_design_render.py`):** spec validation of `image_id` (UUID shape only; the pure validator does not look it up),
+  `decorative`, `fit`, `width`, alt required unless decorative, the Word page-setup settings and the `image-ref` kind in
+  the schema; upload: type spoofing (HTML and SVG named `.png`, wrong declared type, empty, damaged), over 10 MB, a
+  49-megapixel pixel bomb, EXIF and PNG text removed, downscale to 1,600 px, never enlarged, JPEG kept as JPEG, GIF, WebP
+  and BMP accepted, over 2 MB after processing refused with nothing stored (limit lowered by monkeypatch because the JPEG
+  fall-back makes 2 MB hard to reach), safe names; the raw route headers; delete (409 while used); `get_image` and
+  `data_uri`; attach on create and patch, unknown id with its path, an image of another document, duplicate copies the
+  pictures, delete cascades; the 20-image and 8 MB limits (exactly 8 MB allowed); purge (24 hour boundary, referenced and
+  fresh images kept, an image removed from its document purged), the start-up purge wired in; preview and download embed
+  the picture and warn when it is missing; the request guard accepts multipart on the one new route only and still
+  enforces Host, Origin, content type and the 11 MB body cap (the app-wide guard tests list the new route). Renderer:
+  data URI, alt, decorative, fit, width, caption, placeholder and missing-picture warning, escaping, CSP unchanged, one
+  script, no literal colour, a `data-node` and `data-node-type` on every component of every starter, the feedback toggle
+  present only with the controls bar. Browser (`check_runtime.mjs`, 104 checks in total): the picture loads under the CSP,
+  wireframe hides it; pins: toggle, click to pin at the click position, button actions suppressed while on, editor focus
+  and Tab trap, Esc, keyboard-only pin (Enter, Ctrl+Enter), aria-live announcements, edit, delete and renumbering, the
+  500-character limit, `sessionStorage` across a reload, mode off restores normal behaviour, no toggle without the
+  controls bar, reduced motion, **Copy** (clipboard or text box) and **Download** (`feedback.json`) with the exact JSON
+  shape, and inside a sandboxed `srcdoc` iframe (storage refused, clipboard unavailable: the text-box fallback holds the
+  JSON). Migration 0013: up, down, up and `alembic check` on `dgs_workspace_test`.
 - **Not covered:** Firefox and Safari; real touch input; screen-reader output; very large documents in a browser;
-  prototype appearance judged by a person; the editor (a later frontend slice); Word (slice 2c).
+  prototype appearance judged by a person; pins on content inside a scrolling container (the marker follows the
+  component's box, not the inner scroll); the Word renderer, AI drafts and the editor (separate entries).
+
+## Word output and AI drafts (`test_design_word.py`, `test_design_ai.py`)
+
+- **Word:** every starter and a spec using all 31 component types render in both chart modes; the structure check
+  (`check_docx`) is clean on each and has negative tests (broken relationship, duplicate id, missing style, bad chart);
+  page setup, header and footer fields, theme styles, hostile theme and text, lists, links and bookmarks, inputs, tables,
+  images (missing picture gives a placeholder and a warning), the four native chart types (chart XML, relationships,
+  embedded workbook values), the picture fallback and a forced native failure; download routes and headers.
+- **AI:** a fake OpenAI-compatible transport (`httpx.MockTransport`); prompt size budget, delimiter neutralisation,
+  fenced, thinking-text and bare-spec replies, invalid replies (422 with paths, images refused), manual round trip, audit
+  rows without content, status, revise `changes` diff, pins, limits and the 413 for oversized revise prompts.
+- **Not verified:** opening in Microsoft Word (no Word or LibreOffice here; Quick Look and `textutil` only as smoke
+  tests); a real model or live Groq; the full backend suite (2,832 tests, no failures; draft calls no longer request Groq JSON mode) was run on 5 December 2026 after a stuck test session was cleared. The tests no longer read the AI settings in `backend/.env`, and pytest skips the throwaway `_tmp_review` fixture folders.
 
 ## Frontend (`frontend/src/**/*.test.tsx`)
 

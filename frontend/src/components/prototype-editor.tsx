@@ -15,7 +15,9 @@ import {
   findIn, indexRegistry, mapNode, nodeAtPath, parseIssue, setScreenRoot, structureKey, useDebounced, useDeleteDocument, useKeepDocument,
   useReattach, useSaveDocument, validateSpec, type Issue, type ParsedIssue, type Registry, type Spec, type SpecNode,
 } from "@/lib/design-document";
+import { aiInfoOf, type AiInfo, type AiResult } from "@/lib/design-ai";
 import { useDesignSystems } from "@/lib/design-system";
+import { AiBanner, AiPanel } from "./prototype-ai";
 import { ErrorText, NativeSelect } from "./prototype-fields";
 import { ActionsEditor, JsonPanel, PropsForm, SettingsPanel } from "./prototype-inspector";
 import { OutlineTree, ScreensPanel } from "./prototype-outline";
@@ -24,6 +26,8 @@ import { PreviewPanel } from "./prototype-preview";
 export interface EditorInit {
   id: string | null; name: string; spec: Spec; designSystemId: string | null; designSystemName: string | null;
   detached: boolean; origin: string;
+  /** Set when the spec came from the AI: what it assumed and the warnings; shown until the prototype is kept. */
+  ai?: AiInfo;
 }
 
 /** Warns before the page is closed or an in-app link is followed while there are unsaved changes. */
@@ -68,6 +72,9 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
   const [status, setStatus] = useState("");
   const [wide, setWide] = useState(false);
   const [reattachTo, setReattachTo] = useState("");
+  const [aiInfo, setAiInfo] = useState<AiInfo | null>(init.ai ?? null);
+  const [undo, setUndo] = useState<{ spec: Spec; label: string } | null>(null);
+  const [saveProblem, setSaveProblem] = useState("");
   const [validation, setValidation] = useState<{ structure: string; issues: Issue[] } | null>(null);
   const specRef = useRef(spec);
   useEffect(() => { specRef.current = spec; });
@@ -122,6 +129,12 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
   // ---- keep, save, discard
   const showDetails = (e: unknown) => {
     if (e instanceof ApiError && Array.isArray(e.details)) setValidation({ structure: structureKey(specRef.current), issues: e.details as Issue[] });
+    // Whole-document picture limits have no single node to point at, so they are stated here as well as in the toast.
+    if (e instanceof ApiError && ["document_images_too_large", "too_many_images", "image_in_other_document"].includes(e.code)) {
+      setSaveProblem(e.code === "document_images_too_large"
+        ? `${e.message} The pictures in one prototype can total at most 8 MB. Remove or replace a large picture and try again.`
+        : e.code === "too_many_images" ? `${e.message} A prototype can use at most 20 different pictures.` : e.message);
+    }
   };
   const adopt = (saved: { id: string; name: string; spec: Spec; design_system_id: string | null; design_system_name: string | null; detached: boolean }, sent: string) => {
     setDocId(saved.id);
@@ -130,6 +143,7 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
     setName(saved.name);
     if (JSON.stringify(specRef.current) === sent) setSpec(saved.spec);
     setBaseline(stateKey(saved.name, saved.spec, saved.design_system_id));
+    setSaveProblem(""); setAiInfo(null); // once kept, it is the owner's prototype, no longer a draft awaiting review
   };
   const doKeep = async () => {
     const sent = JSON.stringify(spec);
@@ -152,6 +166,18 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
       setStatus(`Re-attached to “${r.design_system_name}”.`);
     } catch { /* the toast explains */ }
   };
+  const applyAi = (r: AiResult, kind: "draft" | "revise") => {
+    setUndo({ spec, label: kind === "revise" ? "Undo revision" : "Undo draft" });
+    setSpec(r.spec); setScreenIndex(0); setSelectedId(""); setAiInfo(aiInfoOf(r));
+    setStatus(kind === "revise" ? "Revision applied in the editor. Not saved yet." : "Draft applied in the editor. Not saved yet.");
+  };
+  const undoAi = () => {
+    if (!undo) return;
+    setSpec(undo.spec); setScreenIndex(0); setSelectedId(""); setAiInfo(null); setUndo(null);
+    setStatus("The previous layout was restored.");
+  };
+  const assumedNotes = aiInfo?.assumptions.filter((a) => a.node_id === selected.id) ?? [];
+  const assumedIds = useMemo(() => new Set((aiInfo?.assumptions ?? []).map((a) => a.node_id).filter((v): v is string => !!v)), [aiInfo]);
   const leave = () => { if (!dirty || window.confirm("You have unsaved changes to this prototype. Leave without saving?")) onClose(); };
   const kept = docId !== null;
   const saving = keep.isPending || save.isPending;
@@ -229,6 +255,9 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
         <p role="status" aria-live="polite" className="min-h-4 text-xs text-muted-foreground">{status}{checking ? " Checking…" : ""}</p>
       </div>
 
+      {aiInfo && <AiBanner info={aiInfo} onDismiss={() => setAiInfo(null)} />}
+      {saveProblem && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-2 text-sm text-destructive">{saveProblem}</p>}
+
       {issues.length > 0 && (
         <Section title={<span className="inline-flex items-center gap-1 text-destructive"><AlertCircle className="size-4" aria-hidden /> {issues.length} problem{issues.length === 1 ? "" : "s"} to fix</span>}>
           <ul className="max-h-40 space-y-1 overflow-auto text-sm">
@@ -246,7 +275,7 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
         <div className="min-w-0 space-y-4">
           <Section title="Screens"><ScreensPanel idx={idx} spec={spec} screenIndex={safeIndex} onScreenIndex={chooseScreen} onSpec={setSpec} issues={issues} announce={announce} /></Section>
           <Section title={`Outline of ${screen.name}`}>
-            <OutlineTree idx={idx} spec={spec} screenIndex={safeIndex} selectedId={selected.id} onSelect={setSelectedId} onSpec={setSpec} issues={issues} announce={announce} />
+            <OutlineTree idx={idx} spec={spec} screenIndex={safeIndex} selectedId={selected.id} onSelect={setSelectedId} onSpec={setSpec} issues={issues} announce={announce} assumed={assumedIds} />
           </Section>
           <Section title="Details">
             <Tabs defaultValue="props">
@@ -255,10 +284,16 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
                 <TabsTrigger value="actions">Actions{actionIssues.length ? " ⚠" : ""}</TabsTrigger>
                 <TabsTrigger value="doc">Document</TabsTrigger>
                 <TabsTrigger value="json">JSON</TabsTrigger>
+                <TabsTrigger value="ai">AI</TabsTrigger>
               </TabsList>
               <TabsContent value="props" className="space-y-3 pt-2">
                 <p className="text-sm font-medium">{comp?.label ?? selected.type} <span className="font-normal text-muted-foreground">({selected.id})</span></p>
                 <ErrorText issues={nodeLevel} />
+                {assumedNotes.length > 0 && (
+                  <p className="rounded-md border border-amber-600/40 bg-amber-500/10 p-2 text-xs" role="note">
+                    <span className="font-medium">Assumed by the AI:</span> {assumedNotes.map((a) => a.note).join(" ")} Check this before relying on it.
+                  </p>
+                )}
                 <PropsForm node={selected} ctx={ctx} issues={nodeIssues} onChange={updateSelected} />
               </TabsContent>
               <TabsContent value="actions" className="space-y-3 pt-2">
@@ -268,6 +303,9 @@ export function PrototypeEditor({ registry, init, onClose }: { registry: Registr
               <TabsContent value="doc" className="pt-2"><SettingsPanel spec={spec} idx={idx} issues={issues} onChange={setSpec} /></TabsContent>
               <TabsContent value="json" className="pt-2">
                 <JsonPanel spec={spec} idx={idx} onImport={(s) => { setSpec(s); setScreenIndex(0); setSelectedId(""); setStatus("Imported. Not saved yet."); }} />
+              </TabsContent>
+              <TabsContent value="ai" forceMount className="pt-2 data-[state=inactive]:hidden">
+                <AiPanel spec={spec} designSystemId={detached ? null : dsId} systems={dsList} onUse={applyAi} undoLabel={undo?.label ?? null} onUndo={undoAi} />
               </TabsContent>
             </Tabs>
           </Section>

@@ -31,6 +31,7 @@ function setup(extra: Record<string, Handler> = {}) {
     if (key === "GET /design-starters/dashboard") return { id: "dashboard", name: "Dashboard", description: "d", spec: clone(SPEC) };
     if (key === "GET /design-documents") return docs;
     if (key === "GET /design-systems") return DS;
+    if (key === "GET /design-ai/status") return { available: true, mode: "connected", reason: null, service_label: "model at localhost", locality: "loopback" };
     if (key === "POST /design-documents/validate") return { ok: validateIssues.length === 0, errors: validateIssues };
     if (key === "POST /design-documents/preview") return { html: "<!doctype html><title>x</title><p>PREVIEW</p>", warnings: ["Spacing was mapped onto the scale."] };
     throw new Error(`unexpected ${key}`);
@@ -319,8 +320,8 @@ describe("preview", () => {
     await userEvent.click(screen.getByRole("button", { name: /Phone/ }));
     expect(frame).toHaveStyle({ width: "390px" });
     expect(screen.queryByText(/open in new tab/i, { selector: "button, a" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Download Word" })).toBeDisabled();
-    expect(screen.getByText("Word export arrives in slice 2c.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download Word" })).toBeEnabled();
+    expect(screen.getByText(/To gather comments: in the preview open Prototype controls → Feedback/)).toBeInTheDocument();
   });
 
   it("keeps the last good preview and explains when the spec is invalid", async () => {

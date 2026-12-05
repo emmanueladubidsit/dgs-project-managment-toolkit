@@ -55,8 +55,15 @@ html[data-viewport="phone"] .dgs-frame{max-width:390px;margin-inline:auto;border
 .dgs-alert-title{font-weight:var(--fw-semibold)}
 .tone-info{--tone:var(--c-info)}.tone-success{--tone:var(--c-success)}.tone-warning{--tone:var(--c-warning)}.tone-danger{--tone:var(--c-danger)}.tone-primary{--tone:var(--c-primary)}.tone-neutral{--tone:var(--c-secondary)}
 .dgs-figure{margin:0;display:flex;flex-direction:column;gap:calc(var(--space-xs)*var(--d))}
-.dgs-img{display:flex;align-items:center;justify-content:center;width:100%;background:var(--c-surface);border:var(--bw-thin) dashed var(--c-border);color:var(--c-muted-text);padding:var(--space-sm);text-align:center;font-size:var(--fs-small);background-image:linear-gradient(to top right,transparent calc(50% - 1px),var(--c-border) 50%,transparent calc(50% + 1px)),linear-gradient(to top left,transparent calc(50% - 1px),var(--c-border) 50%,transparent calc(50% + 1px))}
+.dgs-img{position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center;width:100%;text-align:center;font-size:var(--fs-small)}
+.dgs-img:not(.has-pic),html[data-wireframe="true"] .dgs-img.has-pic{background:var(--c-surface);border:var(--bw-thin) dashed var(--c-border);color:var(--c-muted-text);padding:var(--space-sm);background-image:linear-gradient(to top right,transparent calc(50% - 1px),var(--c-border) 50%,transparent calc(50% + 1px)),linear-gradient(to top left,transparent calc(50% - 1px),var(--c-border) 50%,transparent calc(50% + 1px))}
 .dgs-img-label{background:var(--c-surface);padding:0 var(--space-xs)}
+.dgs-img.has-pic .dgs-img-label{display:none}
+html[data-wireframe="true"] .dgs-img.has-pic .dgs-img-label{display:inline}
+.dgs-pic{position:absolute;inset:0;width:100%;height:100%;display:block}
+.dgs-pic.fit-cover{object-fit:cover}
+.dgs-pic.fit-contain{object-fit:contain}
+html[data-wireframe="true"] .dgs-pic{display:none}
 .dgs-figure figcaption{font-size:var(--fs-caption);color:var(--c-muted-text)}
 .dgs-navbar{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--space-md)*var(--d));padding:calc(var(--space-sm)*var(--d)) calc(var(--space-md)*var(--d));background:var(--c-surface)}
 .dgs-brand{font-family:var(--font-heading);font-weight:var(--fw-bold);font-size:var(--fs-h5);margin-inline-end:auto}
@@ -176,11 +183,27 @@ html[data-scenario="empty"] .dgs-data-empty,html[data-scenario="error"] .dgs-dat
 html[data-wireframe="true"] .dgs-frame,html[data-wireframe="true"] .dgs-overlays{filter:grayscale(1)}
 html[data-wireframe="true"] .dgs-avatar,html[data-wireframe="true"] .dgs-img{background-color:var(--c-surface)}
 html[data-wireframe="true"] .dgs-img-label{font-style:italic}
+.dgs-pins{position:absolute;top:0;left:0;width:0;height:0;z-index:65;pointer-events:none}
+.dgs-pin{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);min-width:1.6rem;height:1.6rem;padding:0 var(--space-xs);border-radius:var(--radius-full);border:var(--bw-medium) solid var(--c-background);background:var(--c-primary);color:var(--c-on-primary);font:inherit;font-size:var(--fs-small);font-weight:var(--fw-bold);line-height:1;cursor:pointer;box-shadow:var(--shadow-md)}
+.dgs-pin[hidden]{display:none}
+html[data-feedback="true"] [data-node]{cursor:crosshair}
+.dgs-fb-hover{outline:var(--bw-medium) dashed var(--c-primary);outline-offset:-2px}
+.dgs-fb{position:fixed;top:var(--space-sm);right:var(--space-sm);z-index:75;width:min(22rem,calc(100vw - 1rem));max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:var(--space-xs);padding:var(--space-sm);background:var(--c-surface);color:var(--c-text);border:var(--bw-thin) solid var(--c-border);border-radius:var(--radius-md);box-shadow:var(--shadow-md);font-size:var(--fs-small)}
+.dgs-fb h2{font-size:var(--fs-h6);line-height:var(--lh-h6)}
+.dgs-fb p{margin:0;color:var(--c-muted-text)}
+.dgs-fb ol{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:var(--space-xs)}
+.dgs-fb li{display:flex;flex-wrap:wrap;gap:var(--space-xs);align-items:flex-start;border-top:var(--bw-thin) solid var(--c-border);padding-top:var(--space-xs)}
+.dgs-fb-text{flex:1 1 10rem;min-width:0}
+.dgs-fb-actions{display:flex;flex-wrap:wrap;gap:var(--space-xs)}
+.dgs-fb button,.dgs-fb-editor button{font:inherit;font-size:var(--fs-small);padding:2px var(--space-sm);background:var(--c-background);color:var(--c-text);border:var(--bw-thin) solid var(--c-border);border-radius:var(--radius-sm);cursor:pointer}
+.dgs-fb textarea,.dgs-fb-editor textarea{width:100%;font:inherit;font-size:var(--fs-small);background:var(--c-background);color:var(--c-text);border:var(--bw-thin) solid var(--c-border);border-radius:var(--radius-sm);padding:var(--space-xs)}
+.dgs-fb-editor{position:fixed;z-index:80;width:min(20rem,calc(100vw - 1rem));display:flex;flex-direction:column;gap:var(--space-xs);padding:var(--space-sm);background:var(--c-surface);color:var(--c-text);border:var(--bw-thin) solid var(--c-border);border-radius:var(--radius-md);box-shadow:var(--shadow-lg);font-size:var(--fs-small)}
+.dgs-fb-editor label{font-weight:var(--fw-semibold)}
 @keyframes dgs-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @keyframes dgs-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
 html[data-motion="reduced"] *,html[data-motion="reduced"] *::before,html[data-motion="reduced"] *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
 @media (prefers-reduced-motion:reduce){html:not([data-motion="full"]) *,html:not([data-motion="full"]) *::before,html:not([data-motion="full"]) *::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}}
-@media print{.dgs-controls,.dgs-showctl,.dgs-toasts,.dgs-nav-toggle,.dgs-menu-toggle,.dgs-modal-wrap{display:none!important}.dgs-frame{min-height:0;border:0!important}.dgs-coll-body[hidden]{display:flex!important}body{background:none}.dgs-card,.dgs-table-scroll,.dgs-chart{break-inside:avoid}}
+@media print{.dgs-fb,.dgs-fb-editor,.dgs-pins,.dgs-controls,.dgs-showctl,.dgs-toasts,.dgs-nav-toggle,.dgs-menu-toggle,.dgs-modal-wrap{display:none!important}.dgs-frame{min-height:0;border:0!important}.dgs-coll-body[hidden]{display:flex!important}body{background:none}.dgs-card,.dgs-table-scroll,.dgs-chart{break-inside:avoid}}
 """
 
 _NARROW = """

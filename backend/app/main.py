@@ -9,7 +9,9 @@ from app.api import (
     ai,
     claude,
     clips,
+    design_ai,
     design_documents,
+    design_images,
     design_systems,
     documents,
     exports,
@@ -76,11 +78,24 @@ def _fail_stale_analyses() -> None:
         logging.getLogger("app").warning("Could not check for stale repository analyses.")
 
 
+def _purge_orphan_images() -> None:
+    """Pictures uploaded for a document that was never saved are removed after 24 hours."""
+    from app.db import SessionLocal
+    from app.services.design_document.images import purge_orphan_images
+
+    try:
+        with SessionLocal() as db:
+            purge_orphan_images(db)
+    except Exception:  # noqa: BLE001 — start-up must not fail if the table is not migrated yet
+        logging.getLogger("app").warning("Could not purge unused design images.")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     import asyncio
 
     _fail_stale_analyses()
+    _purge_orphan_images()
     task = asyncio.create_task(_auto_sync_loop()) if settings.sync_interval_seconds > 0 else None
     yield
     if task:
@@ -121,5 +136,7 @@ for module in (
     image_prompts,
     design_systems,
     design_documents,
+    design_images,
+    design_ai,
 ):
     app.include_router(module.router, prefix="/api")

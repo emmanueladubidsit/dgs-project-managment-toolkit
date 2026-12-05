@@ -117,8 +117,19 @@ Then open **http://localhost:3010**.
   every component for the editor. Preview stores nothing; Keep saves; documents keep a frozen theme copy
   when their design system is deleted. The **Prototype builder** page (Knowledge group) starts from a starter
   or a blank page, edits in an outline with forms generated from the registry, previews in a sandboxed
-  iframe and downloads one HTML file; Keep or Discard, delete at any time. Word output is slice 2c
-  ([ADR 0017](docs/DECISIONS/0017-design-system-document-builder.md), [API](docs/API_DESIGN.md)).
+  iframe and downloads one HTML file; Keep or Discard, delete at any time. **Slice 2c (backend, needs migration 0013,
+  owner applies):** images are uploaded (`POST /api/design-images`, checked and re-encoded, at most 2 MB each, 20 and 8 MB
+  per document) and used by the `image` component with alt text or a decorative flag; documents get Word page setup
+  (`page_size`, `orientation`, `margins`); the HTML prototype has **feedback pins** (comment on any component, export as
+  JSON, kept only in the browser tab). **Slice 2c (backend B):** a document downloads as an
+  editable **Word** file (`GET /api/design-documents/{id}/render?format=docx`, or `POST .../render-docx` for an unsaved
+  spec; one section per screen, native editable charts with an automatic picture fallback, substitutions and warnings
+  reported; opening in Microsoft Word is not yet verified), and an AI can **draft or revise** a spec
+  (`POST /api/design-documents/draft` and `/revise`; strict validation, manual mode, labelled "AI draft — awaiting
+  review"). **Slice 2c (frontend):** the Prototype builder now offers picture upload (drop or choose, thumbnail, alt text, replace,
+  remove), Word page setup, **Download Word** (editable or picture charts, export notes, a "what changes in Word" list), **Draft
+  layout with AI** and **Revise with AI** (service named before sending, copy-and-paste mode, assumptions marked, nothing saved
+  until Keep, feedback-pin import, undo) and **Tidy unused pictures**. ([ADR 0017](docs/DECISIONS/0017-design-system-document-builder.md), [API](docs/API_DESIGN.md)).
 - **Privacy** — named individuals are masked as roles and secrets redacted in Claude reports,
   commit messages, AI prompts and exports.
 - **Global search** (⌘K / Ctrl+K) across projects, tasks, knowledge, methodologies, documents,

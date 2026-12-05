@@ -22,6 +22,7 @@ from app.services.design_document import (
     normalise,
     validate_spec,
 )
+from app.services.design_document import images as design_images
 from app.services.design_document.spec import MAX_SPEC_BYTES
 from app.services.design_render import render_html
 from app.services.design_render.tokens import default_theme
@@ -177,7 +178,7 @@ def validate(body: SpecIn):
 def preview(body: PreviewIn, db: Session = Depends(get_db)):
     spec = _checked(body.spec)
     theme = _design_system(db, body.design_system_id).theme if body.design_system_id else None
-    html, warnings = render_html(spec, theme)
+    html, warnings = render_html(spec, theme, design_images.load_images(db, spec))
     return {"html": html, "warnings": warnings}
 
 
@@ -186,12 +187,15 @@ def preview(body: PreviewIn, db: Session = Depends(get_db)):
 def create(body: CreateIn, db: Session = Depends(get_db)):
     name = _name(body.name)
     spec = _checked(body.spec)
+    image_rows = design_images.check_spec_images(db, spec, None)
     doc = DesignDocument(name=name, spec=spec, theme_snapshot={}, snapshot_name=None)
     if body.design_system_id:
         _attach(doc, _design_system(db, body.design_system_id))
     else:
         doc.theme_snapshot = frozen_copy(default_theme())
     db.add(doc)
+    db.flush()
+    design_images.attach_images(image_rows, doc.id)
     db.commit()
     db.refresh(doc)
     return _full(db, doc)
@@ -217,7 +221,9 @@ def update(doc_id: uuid.UUID, body: PatchIn, db: Session = Depends(get_db)):
     elif "name" in fields:
         raise AppError(422, "validation_error", "Give the document a name.")
     if body.spec is not None:
-        doc.spec = _checked(body.spec)
+        new_spec = _checked(body.spec)
+        design_images.attach_images(design_images.check_spec_images(db, new_spec, doc.id), doc.id)
+        doc.spec = new_spec
     elif "spec" in fields:
         raise AppError(422, "validation_error", "The page spec cannot be empty.")
     if body.design_system_id is not None:
@@ -245,6 +251,7 @@ def delete(doc_id: uuid.UUID, db: Session = Depends(get_db)):
 def duplicate(doc_id: uuid.UUID, db: Session = Depends(get_db)):
     src = _get(db, doc_id)
     copy = DesignDocument(
+        id=uuid.uuid4(),
         name=f"{src.name[:111]} (copy)",
         design_system_id=src.design_system_id,
         theme_snapshot=frozen_copy(src.theme_snapshot),
@@ -252,19 +259,36 @@ def duplicate(doc_id: uuid.UUID, db: Session = Depends(get_db)):
         spec=frozen_copy(src.spec),
     )
     db.add(copy)
+    db.flush()
+    # A picture belongs to one document, so the copy gets its own copies of the pictures.
+    mapping = design_images.copy_images_for_duplicate(db, src.spec, copy.id)
+    if mapping:
+        new_spec = frozen_copy(src.spec)
+        design_images.remap_image_ids(new_spec, mapping)
+        copy.spec = new_spec
     db.commit()
     db.refresh(copy)
     return _full(db, copy)
 
 
 @router.get("/design-documents/{doc_id}/render")
-def render(doc_id: uuid.UUID, format: str = Query(default="html"), db: Session = Depends(get_db)):
-    if format == "docx":
-        raise AppError(422, "docx_not_available", "Word export (docx) arrives in slice 2c.")
-    if format != "html":
-        raise AppError(422, "invalid_format", "Format must be html (docx arrives in slice 2c).")
+def render(
+    doc_id: uuid.UUID,
+    format: str = Query(default="html"),
+    charts: str = Query(default="native"),
+    notes: bool = Query(default=False),
+    db: Session = Depends(get_db),
+):
+    if format not in ("html", "docx"):
+        raise AppError(422, "invalid_format", "Format must be html or docx.")
     doc = _get(db, doc_id)
-    html, _warnings = render_html(doc.spec, _theme(db, doc))
+    if format == "docx":
+        from app.api.design_ai import docx_download  # Word export lives with the AI routes
+
+        return docx_download(db, doc.spec, _theme(db, doc), charts, notes, doc.name)
+    html, _warnings = render_html(
+        doc.spec, _theme(db, doc), design_images.load_images(db, doc.spec)
+    )
     name = exports.filename(doc.name, "html")
     return Response(
         content=html,

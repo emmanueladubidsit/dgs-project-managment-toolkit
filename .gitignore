@@ -28,3 +28,4 @@ backend/data/
 graphify-out/
 backend/tests/_tmp_*
 frontend/e2e/_tmp_*
+.claude/feedback/

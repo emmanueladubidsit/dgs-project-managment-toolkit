@@ -18,7 +18,8 @@ covers every HTTP request (all `/api` routes including health, plus `/docs`):
      (a cross-site form or text/plain request cannot set it without a CORS pre-flight),
      except the explicit CONTENT_TYPE_EXEMPTIONS below.       -> 415 unsupported_media_type
 
-The image upload (`/api/image-prompt/extract`) takes multipart and is capped at 11 MB of body.
+The two image uploads (`/api/image-prompt/extract` and `/api/design-images`) take multipart and are
+capped at 11 MB of body.
 Every exemption is listed here and in docs/SECURITY_AND_PRIVACY.md; there is no blanket one.
 Missing or wrong tokens on exempt routes are still refused by the route (401)."""
 
@@ -46,10 +47,12 @@ CONTENT_TYPE_EXEMPTIONS: tuple[tuple[str, re.Pattern, frozenset[str] | None], ..
     ("POST", re.compile(r"^/api/claude/events/?$"), None),
     # Image to prompt (ADR 0016): one upload route; Host/Origin checks above still apply.
     ("POST", re.compile(r"^/api/image-prompt/extract/?$"), frozenset({"multipart/form-data"})),
+    # Design document pictures (ADR 0017, slice 2c): the upload only; /purge and the rest are JSON.
+    ("POST", re.compile(r"^/api/design-images/?$"), frozenset({"multipart/form-data"})),
 )
 
-# Largest request body accepted on the image upload route (10 MB image + form overhead).
-IMAGE_UPLOAD_ROUTE = re.compile(r"^/api/image-prompt/extract/?$")
+# Largest request body accepted on the image upload routes (10 MB image + form overhead).
+IMAGE_UPLOAD_ROUTE = re.compile(r"^/api/(?:image-prompt/extract|design-images)/?$")
 IMAGE_UPLOAD_MAX_BODY = 11 * 1024 * 1024
 
 _REFUSED = "This request was refused."

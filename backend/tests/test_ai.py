@@ -79,6 +79,7 @@ def test_connection_test_and_models(client, llm):
     assert client.get("/api/ai/models").json()["models"] == ["llama3.1:8b", "qwen3:14b"]
     sent = llm.requests[0]["body"]
     assert sent["model"] == "llama3.1:8b" and sent["messages"][0]["role"] == "system"
+    assert sent["max_tokens"] == 300  # room for reasoning models to think and then answer
 
 
 def test_ask_is_grounded_in_project_data_with_sources(client, llm, project, make_task):

@@ -19,6 +19,11 @@ RADIUS = ("none", "sm", "md", "lg", "full")
 SHADOW = ("none", "sm", "md", "lg")
 TONES = ("info", "success", "warning", "danger")
 VIEWPORTS = ("desktop", "tablet", "phone")
+PAGE_SIZES = ("A4", "Letter")  # Word page setup (slice 2c)
+ORIENTATIONS = ("portrait", "landscape")
+MARGINS = ("narrow", "normal", "wide")
+IMAGE_FITS = ("cover", "contain")
+IMAGE_ID_PATTERN = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
 CHART_TYPES = ("bar", "line", "pie", "donut")
 INPUT_TYPES = (
     "text", "password", "email", "number", "select", "checkbox", "radio", "switch", "textarea",
@@ -29,7 +34,7 @@ EVENTS = ("click", "change", "submit", "load")
 
 KINDS = (
     "text", "enum", "bool", "number", "list", "table-data", "chart-data", "color-role", "space",
-    "screen-ref", "link", "node-ref",
+    "screen-ref", "link", "node-ref", "image-ref",
 )  # fmt: skip
 
 
@@ -351,14 +356,23 @@ _COMPONENTS: list[Component] = [
     ),  # fmt: skip
     Component(
         "image",
-        "Image placeholder",
+        "Image",
         "content",
-        "A labelled placeholder box (images arrive in a later slice). Alt text is required.",
+        "An uploaded picture, or a labelled placeholder until one is chosen. Alt text is "
+        "required unless the image is marked decorative.",
         (
-            _t("alt", "Alt text", 160, required=True),
-            _t("caption", "Caption", 160),
+            Prop(
+                "image_id",
+                "Image",
+                "image-ref",
+                help="An image uploaded with POST /api/design-images.",
+            ),
+            _t("alt", "Alt text", 160, help="Required unless the image is decorative."),
+            _b("decorative", "Decorative (no alt text needed)"),
+            _e("fit", "Fit", IMAGE_FITS, "cover"),
             _e("aspect", "Aspect ratio", ("1-1", "4-3", "16-9", "3-1"), "16-9"),
             _e("width", "Width", WIDTH, "full"),
+            _t("caption", "Caption", 160),
             _e("radius", "Corner radius", RADIUS),
         ),
     ),  # fmt: skip

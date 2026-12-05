@@ -19,6 +19,117 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 5 December 2026 — slice 2c (frontend: pictures, Word, AI draft and revise) (ADR 0017)
+
+- **Built (frontend only; no new dependency; no backend file changed):**
+  - `lib/design-images.ts`, `lib/design-word.ts`, `lib/design-ai.ts` (API helpers, client checks, plain-language error
+    messages, pin parsing, "where will this be sent" wording); `useAICall` gained an optional `onError` so a caller can show
+    a refused AI reply in place (default behaviour unchanged).
+  - `prototype-image.tsx`: the `image-ref` property (choose or drop, thumbnail from `/raw`, size details, Replace, Remove
+    that only detaches, an explicit "Delete the picture file" with the 409 `image_in_use` explanation, alt guidance) and the
+    start-page **Tidy unused pictures** action. Save errors for unknown or oversized pictures appear at the component or at
+    the top. Document settings show page size, orientation and margins with a Word-only note.
+  - `prototype-word.tsx`: options (editable or picture charts, export notes), download (GET for a kept, unchanged
+    prototype; POST otherwise), the substitution and warning counts from the response headers, and the "See what changes
+    in Word" dialog. `prototype-preview.tsx` now hosts it and a Feedback-mode hint; the iframe sandbox is unchanged.
+  - `prototype-ai.tsx`: **Draft layout with AI** (start page and editor), **Revise with AI** with pin import, the
+    "AI draft — awaiting review" banner, "assumed" outline markers and property notes, ten-item problem list with Try again,
+    use/discard and one-step undo. Copy and paste mode uses the shared dialog.
+- **Tests:** `npx vitest run` 270 passed in 21 files (new: `prototype-images.test.tsx` 18, `prototype-word.test.tsx` 8,
+  `prototype-ai.test.tsx` 22; `prototypes.test.tsx` updated). `npx tsc --noEmit` and `npx eslint src` clean.
+- **Live check** (throwaway Playwright script against `next dev` on port 3010 and the running API): created a prototype
+  from a starter, uploaded a generated PNG into an image component and saw it in the sandboxed preview, downloaded Word
+  for an unsaved and a kept prototype (valid zip, `.docx` name, docx content type, substitution header), opened the report
+  dialog, ran a real AI draft through Groq (it returned a valid proposal this time), then deleted the document and its
+  picture and confirmed nothing of mine remained. The only console error was the expected 415 from deliberately uploading
+  a fake PNG. The web container `dgs-workspace-web` was stopped for this check and restarted afterwards; **it still holds the
+  old build and must be rebuilt to show these changes.**
+- **Not verified:** copy-and-paste mode against a real chat tool (mocks only); a live revise call; the live draft was only
+  checked once and a stricter model may still return invalid layouts (that path is shown correctly in tests); opening any
+  Word file in Microsoft Word; keyboard and screen-reader behaviour beyond labels and roles; `make e2e` was not run.
+- **ADR 0017 is not marked complete.**
+
+### 5 December 2026 — slice 2c (backend B: Word output, AI draft and revise) (ADR 0017)
+
+- **Built (backend only; no frontend change, no new dependency, no migration):**
+  - **Word renderer** (`services/design_render/docx.py`, `docx_xml.py`, `docx_check.py`): `render_docx(db, spec, theme)`
+    returns the file and a report of substitutions and warnings. python-docx plus hand-built XML; theme-derived styles; one
+    section per screen; header and footer with page numbers; all 31 component types mapped; text sanitised; a structure
+    check (`check_docx`) runs on every export.
+  - **Native charts** (`docx_chart.py`, `chart_image.py`): bar, line, pie and donut as editable Word charts (chart XML
+    from python-pptx's writer, workbook from XlsxWriter, package parts built by hand). Option `charts=pictures`, and an
+    automatic per-chart fallback to a Pillow picture with a data table and a warning.
+  - **Routes** (`api/design_ai.py`, minimal edit in `api/design_documents.py`): `GET .../{id}/render?format=docx`,
+    `POST /api/design-documents/render-docx`, `docx-report` routes, `GET /api/design-ai/status`,
+    `POST /api/design-documents/draft` and `/revise`.
+  - **AI draft and revise** (`services/design_document/ai_prompts.py`, `ai_draft.py`): compact registry-generated prompt
+    (about 2,700 estimated tokens for a draft, inside Groq's free 8,000 per minute), untrusted-data delimiters, strict
+    validation (422 `ai_invalid_spec` with paths), images refused, manual mode, locality and `service_label`, a `changes`
+    diff on revise, audit through the existing `complete()` only.
+- **AI follow-up (after live probing of Groq models, which returned structurally invalid specs and, on one model, a
+  1,000 output-tokens-a-minute limit):** generated STRUCTURE RULES and one registry-checked example in the system prompt
+  (about 2,000 tokens; a longest draft stays under 3,500); one automatic repair round when a JSON reply fails validation
+  (`repaired`, `attempts` in the response; the spec is never edited by the server); a retry with a smaller reply limit on
+  "Request too large" refusals, or a clear 503 when the limit is too small; connection test `max_tokens` 20 to 300 so
+  reasoning models answer. Tests: 13 new in `test_design_ai.py`; the three touched test files (136 tests after the diagnosis fixes) pass.
+  Live diagnosis on `openai/gpt-oss-120b` (a few hand calls): the model was not running out of tokens (finish reason
+  `stop`, 560 to 830 completion tokens of which 30 to 46 hidden reasoning, prompt about 2,700); it sometimes wrote JSON
+  with a stray bracket or put `assumptions` inside the spec. Fixes: the repair round now also covers unparseable JSON,
+  `reasoning_effort: "low"` for `openai/gpt-oss*`, accurate "cut off" wording only when `finish_reason` is `length`, and a
+  failed repair request is explained. JSON mode (`response_format`) is now requested for draft, revise and repair calls, with one retry without it on a 400, and the rules ask for the simplest page. Live results are recorded in the hand-off report, not as a guarantee: a real model
+  can still fail some prompts.
+- **Tests:** `tests/test_design_word.py` (59 tests) and `tests/test_design_ai.py` (about 45 tests, fake transport only) pass; the whole backend suite passed on 5 December 2026 (2,832 tests, 0 failed).
+- **Not verified:** that Microsoft Word opens the files (the structure check, Quick Look and `textutil` read them; Word and
+  LibreOffice were not available); a real LLM (the tests use a fake transport); a live Groq probe was not made.
+- **Incident:** a pytest run of mine overlapped agent A's full run on `dgs_workspace_test`; both stalled on database locks.
+  I stopped mine; A's run (process 78223) remained deadlocked and could not be cleared by me (termination was refused).
+  A's suite results therefore need re-running once it is cleared.
+
+### 5 December 2026 — slice 2c (backend A: images, spec changes, feedback pins) (ADR 0017)
+
+- **Built (backend only; no frontend change):**
+  - **Images:** model `DesignImage` and migration 0013 (`design_images`, nullable FK to `design_documents` with
+    `ON DELETE CASCADE`, `mime` limited to PNG or JPEG); `services/design_document/images.py` (upload processing on top of
+    ADR 0016's `image_safety`, then downscale to 1,600 px and our own PNG/JPEG re-encode, at most 2 MB; limits of 20
+    pictures and 8 MB per document; attach on create/patch; copy on duplicate; `purge_orphan_images`; and the interface
+    for the Word renderer, `get_image(db, id)` / `data_uri(record)`); API `api/design_images.py` (`POST /api/design-images`
+    multipart, `GET .../{id}`, `GET .../{id}/raw`, `DELETE`, `POST .../purge`); purge also at start-up. The request guard
+    accepts multipart on that one route only (tests added, the app-wide guard tests list it).
+  - **Spec and registry:** `image` component is now an image (`image_id` of new kind `image-ref`, `alt` required unless
+    `decorative`, `fit`, `width`, `caption`, placeholder when no picture is chosen); document settings `page_size`
+    (A4/Letter), `orientation`, `margins` (narrow/normal/wide) with defaults; `GET /api/design-components` lists them.
+  - **HTML renderer:** pictures embedded as data URIs (CSP unchanged), `<figure>`/`<img>` with alt or `alt=""` and
+    `role="presentation"`, wireframe hides the picture, a missing picture renders the placeholder plus a warning;
+    `render_html(spec, theme, images=None)` takes the loaded pictures; every component now carries `data-node` and
+    `data-node-type`.
+  - **Feedback pins** in the fixed runtime (controls-bar **Feedback** toggle, pins at the click position, comment box of
+    up to 500 characters, list with edit/delete, **Copy feedback** with a text-box fallback and **Download feedback**
+    as `feedback.json`, `sessionStorage` only, keyboard and aria-live support). The runtime grew from about 28 KB to
+    about 44 KB (the ADR said "a few KB"; the whole set is still one dependency-free file, one hash).
+- **Decisions made inside the brief (flag if you disagree):** pictures are flattened onto white (ADR 0016's reader does
+  this, so transparency is lost; PNG logos keep sharp edges but not transparency); a picture can belong to one
+  document only, so duplicating a document copies its pictures and saving a spec that uses another document's picture is
+  refused; `DELETE` of a picture a document still uses is `409`; the purge removes any picture older than 24 hours that no
+  spec refers to, including one removed from its document (slightly wider than "no document_id"); `preview` and `render`
+  show a placeholder and a warning for a missing picture instead of failing, while saving refuses it; the existing
+  `test_ai.py::test_disabled_by_default_explains_how_to_enable` fails only when `backend/.env` sets `AI_API_KEY` (it
+  passes with `AI_API_KEY=` and is unrelated to this change).
+- **Verified:** backend `pytest` over the whole suite: 2,640 passed and 1 failed
+  (`test_ai.py::test_disabled_by_default_explains_how_to_enable`, which depends on `AI_API_KEY` in the local
+  `backend/.env`, not on this change) while the Word and AI work of the parallel agent was still in progress; 45 new test
+  functions belong to this slice (`test_design_images.py` 30, `test_design_document.py` 5, `test_design_render.py` 10; the
+  guard tests gain parametrised cases for the new route). A later full re-run was blocked by a hung test session on `dgs_workspace_test`; after that session was stopped (with the owner's approval) the whole backend suite was run again: **2,832 passed, 0 failed** (5 December 2026). Three tests were corrected in that pass: the AI system prompt wording, an over-large revise test input, and the render-format test that still expected Word to be refused. The tests now ignore the AI settings in `backend/.env`. Migration 0013 up, down, up and `alembic check` on `dgs_workspace_test` only. Headless Chromium
+  over `file://` (104 checks, 41 of them new for images and pins): the picture loads under the CSP, wireframe hides it,
+  pins by mouse and by keyboard, button actions suppressed while pinning, editor focus trap and Esc, edit, delete and
+  renumbering, the 500-character limit, `sessionStorage` across a reload, no toggle without the controls bar, Copy and
+  Download export with the exact JSON shape, and inside a sandboxed `srcdoc` iframe (storage refused, clipboard
+  unavailable, text-box fallback holds the JSON).
+- **Not verified:** migration 0013 on the real `dgs_workspace` database (not run; the owner applies it with
+  `make migrate` after `make backup`); Firefox, Safari, touch and screen readers for the pins; whether the clipboard
+  works in the real sandboxed preview in the owner's browser (the fallback path is what was tested there); pins on
+  content inside a scrolling container; the editor UI for pictures and pins (frontend, not built); uploading very large
+  files through the web container; Word and AI draft work (agent B, separate entries).
+
 ### 3 December 2026 (night) — design documents, slice 2b backend (ADR 0017)
 
 - **Built (backend only; no frontend change):** page spec v1 and strict validator

@@ -3,12 +3,13 @@
 // fixed script; it runs only inside `sandbox="allow-scripts"` (no same-origin, forms, popups or top
 // navigation), so it cannot reach the workspace or its API. It is never opened in a tab, because a tab
 // would lose the sandbox.
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/api";
 import { previewSpec, renderUrl, safeFilename, useDebounced, type Spec } from "@/lib/design-document";
 import { cn } from "@/lib/utils";
+import { WordDownload } from "./prototype-word";
 
 export const PRESETS = [
   { id: "desktop", label: "Desktop", width: 1280 },
@@ -103,9 +104,12 @@ export function PreviewPanel({ spec, designSystemId, docId, dirty, name, detache
             <Download aria-hidden /> Download HTML
           </Button>
         )}
-        <Button type="button" variant="outline" size="sm" disabled aria-describedby="word-note"><FileText aria-hidden /> Download Word</Button>
-        <span id="word-note" className="text-xs text-muted-foreground">Word export arrives in slice 2c.</span>
       </div>
+      <WordDownload source={{ docId, saved, spec, designSystemId }} name={name} detached={detached} />
+      <p className="text-xs text-muted-foreground">
+        To gather comments: in the preview open Prototype controls → Feedback, click elements, then Copy feedback. Paste it into “Revise with AI” (the AI tab under Details) to have the AI apply it.
+        Feedback mode adds pins instead of running actions, and pins stay in the preview only.
+      </p>
       <p className="text-xs text-muted-foreground">
         {saved ? "Downloads the saved prototype." : docId ? "You have unsaved changes, so this downloads the current edits (not yet saved)." : "This prototype is not kept yet; the download is made from the current edits."}
         {" "}The file is self-contained and interactive. Open it in a browser from your computer. There is deliberately no “open in new tab” here, because that would lose the preview’s sandbox.

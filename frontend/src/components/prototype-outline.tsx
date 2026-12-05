@@ -106,9 +106,11 @@ export function ScreensPanel({ idx, spec, screenIndex, onScreenIndex, onSpec, is
 // ---------------------------------------------------------------- outline tree
 interface Row { node: SpecNode; depth: number; parentId: string | null; setSize: number; pos: number }
 
-export function OutlineTree({ idx, spec, screenIndex, selectedId, onSelect, onSpec, issues, announce }: {
+export function OutlineTree({ idx, spec, screenIndex, selectedId, onSelect, onSpec, issues, announce, assumed }: {
   idx: RegistryIndex; spec: Spec; screenIndex: number; selectedId: string; onSelect: (id: string) => void;
   onSpec: (s: Spec) => void; issues: ParsedIssue[]; announce: (m: string) => void;
+  /** Component ids the AI said it invented (shown with an “assumed” marker). */
+  assumed?: Set<string>;
 }) {
   const uid = useId();
   const screen = spec.screens[screenIndex];
@@ -289,7 +291,7 @@ export function OutlineTree({ idx, spec, screenIndex, selectedId, onSelect, onSp
       return (
         <li key={n.id} id={domId(n.id)} role="treeitem" data-node-id={n.id} aria-level={level} aria-setsize={size} aria-posinset={pos}
           aria-selected={selected} aria-expanded={kids.length ? open : undefined} tabIndex={n.id === tabbableId ? 0 : -1}
-          aria-label={`${label(n)}${summary ? `: ${summary}` : ""}${errs ? `, ${errs} problem${errs === 1 ? "" : "s"}` : ""}`}
+          aria-label={`${label(n)}${summary ? `: ${summary}` : ""}${errs ? `, ${errs} problem${errs === 1 ? "" : "s"}` : ""}${assumed?.has(n.id) ? ", assumed by the AI" : ""}`}
           className="list-none outline-none [&:focus-visible>.row]:ring-2 [&:focus-visible>.row]:ring-ring">
           <div className={cn("row flex items-center gap-1 rounded-md py-1 pr-2 text-sm", selected ? "bg-primary/10 font-medium text-primary" : "hover:bg-muted")}
             style={{ paddingLeft: `${(level - 1) * 14 + 4}px` }} onClick={() => onSelect(n.id)}>
@@ -301,6 +303,7 @@ export function OutlineTree({ idx, spec, screenIndex, selectedId, onSelect, onSp
             ) : <span className="size-5" aria-hidden />}
             <span className="truncate">{label(n)}</span>
             {summary && <span className="truncate text-xs font-normal text-muted-foreground">“{summary}”</span>}
+            {assumed?.has(n.id) && <span className="shrink-0 rounded border border-amber-600/40 bg-amber-500/10 px-1 text-[10px] font-normal text-foreground" aria-hidden>assumed</span>}
             {errs > 0 && <span className="ml-auto inline-flex shrink-0 items-center gap-0.5 text-xs text-destructive" aria-hidden><AlertCircle className="size-3.5" />{errs}</span>}
           </div>
           {kids.length > 0 && open && (

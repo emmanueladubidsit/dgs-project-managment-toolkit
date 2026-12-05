@@ -1,7 +1,7 @@
 "use client";
 // Prototype builder (ADR 0017, slice 2b): start from a starter or a blank page, edit in the outline editor, preview in
 // a sandbox, then Keep or Discard. Saved prototypes can be opened, duplicated and deleted at any time.
-import { Copy, LayoutTemplate, Loader2, Trash2 } from "lucide-react";
+import { Copy, LayoutTemplate, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { useId, useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState, ErrorState, QueryView, Section } from "@/components/common";
@@ -12,7 +12,10 @@ import {
   blankSpec, fetchStarter, useDeleteDocument, useDocuments, useDuplicateDocument, useRegistry, useStarters,
   type DesignDocument, type DocumentSummary,
 } from "@/lib/design-document";
+import { aiInfoOf, type AiResult } from "@/lib/design-ai";
 import { useDesignSystems } from "@/lib/design-system";
+import { DraftDialog } from "./prototype-ai";
+import { TidyPictures } from "./prototype-image";
 import { PrototypeEditor, type EditorInit } from "./prototype-editor";
 import { NativeSelect } from "./prototype-fields";
 
@@ -65,6 +68,7 @@ export function Prototypes() {
   const [editing, setEditing] = useState<{ key: number; init: EditorInit } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
+  const [drafting, setDrafting] = useState(false);
 
   const begin = (init: EditorInit) => setEditing((e) => ({ key: (e?.key ?? 0) + 1, init }));
   const fresh = (name: string, spec: EditorInit["spec"], origin: string) =>
@@ -75,6 +79,8 @@ export function Prototypes() {
     try { const s = await fetchStarter(id); fresh(s.name, s.spec, `starter:${id}`); }
     catch (e) { setProblem(errorMessage(e)); } finally { setBusy(null); }
   };
+  const fromDraft = (r: AiResult, designSystemId: string | null) =>
+    begin({ id: null, name: (r.spec.title || "AI draft").slice(0, 120), spec: r.spec, designSystemId, designSystemName: null, detached: false, origin: "ai-draft", ai: aiInfoOf(r) });
   const open = async (id: string) => {
     setBusy(`doc:${id}`); setProblem("");
     try {
@@ -102,6 +108,14 @@ export function Prototypes() {
           </NativeSelect>
           <p className="text-xs text-muted-foreground">You can change it in the editor. Nothing is stored until you choose Keep.</p>
         </div>
+        <div className="mb-4 space-y-1">
+          <Button type="button" variant="outline" size="sm" onClick={() => setDrafting(true)}><Sparkles aria-hidden /> Draft layout with AI</Button>
+          <p className="text-xs text-muted-foreground">Describe the pages you want and review the AI&apos;s draft in the editor. It is not saved until you choose Keep.</p>
+        </div>
+        {drafting && (
+          <DraftDialog open onOpenChange={(o) => { if (!o) setDrafting(false); }} systems={systems.data ?? []} defaultDsId={dsChoice || null}
+            defaultViewport="desktop" onResult={fromDraft} />
+        )}
         {problem && <p role="alert" className="mb-2 text-sm text-destructive">{problem}</p>}
         <QueryView query={starters} rows={2}>
           {(list) => (
@@ -137,6 +151,7 @@ export function Prototypes() {
             <ul className="divide-y">{items.map((d) => <DocumentRow key={d.id} d={d} onOpen={open} opening={busy === `doc:${d.id}`} />)}</ul>
           )}
         </QueryView>
+        <div className="mt-4"><TidyPictures /></div>
       </Section>
     </div>
   );

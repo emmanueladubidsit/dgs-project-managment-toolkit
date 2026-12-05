@@ -158,7 +158,7 @@ def test_connection(db: Session = Depends(get_db)):
             "connection_test",
             "You are a connection test.",
             "Reply with exactly the word: ready",
-            max_tokens=20,
+            max_tokens=300,  # reasoning models spend tokens thinking before they answer
         )
     except AIError as e:
         raise AppError(503, "ai_unavailable", str(e)) from e

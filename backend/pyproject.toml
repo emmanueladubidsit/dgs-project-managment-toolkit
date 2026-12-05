@@ -49,6 +49,8 @@ package = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Throwaway fixture repositories built by the review tests; they hold test-looking files that are data.
+norecursedirs = ["_tmp_review", "browser"]
 addopts = "-q"
 
 [tool.ruff]

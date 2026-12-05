@@ -41,7 +41,11 @@ EXTENSION = {
     ("POST", f"/api/projects/{ID}/files/preview"),
     ("POST", f"/api/projects/{ID}/files/write"),
 }
-MULTIPART = {("POST", "/api/voice/notes"), ("POST", "/api/image-prompt/extract")}
+MULTIPART = {
+    ("POST", "/api/voice/notes"),
+    ("POST", "/api/image-prompt/extract"),
+    ("POST", "/api/design-images"),
+}
 HOOK = {("POST", "/api/claude/events")}
 JSON_ROUTES = [(m, p) for m, p in WRITE if (m, p) not in MULTIPART | HOOK]
 
@@ -298,6 +302,7 @@ def test_the_documented_exemptions_are_exactly_these():
         ("POST", r"^/api/voice/notes/?$"),
         ("POST", r"^/api/claude/events/?$"),
         ("POST", r"^/api/image-prompt/extract/?$"),
+        ("POST", r"^/api/design-images/?$"),
     }
     assert len(request_guard.EXTENSION_ROUTES) == 3
 

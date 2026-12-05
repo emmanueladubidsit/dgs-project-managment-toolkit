@@ -154,10 +154,20 @@ def complete(
     manual_response: str | None = None,
     max_tokens: int = 1500,
     image_data_uri: str | None = None,
+    reasoning_effort: str | None = None,
+    meta: dict | None = None,
+    json_mode: bool = False,
 ) -> str:
     """Run one chat completion with the configured provider. `image_data_uri` (a `data:image/...`
     URI) adds one image part to the user message for vision-capable OpenAI-compatible services;
-    copy-and-paste mode cannot carry an image, so it refuses (ADR 0016)."""
+    copy-and-paste mode cannot carry an image, so it refuses (ADR 0016).
+
+    `reasoning_effort` ("low", "medium" or "high") is sent only to reasoning models that accept it
+    (ids starting `openai/gpt-oss`); it keeps hidden reasoning from using the reply allowance.
+    `json_mode` asks the service for a JSON object (`response_format`); if the service answers 400
+    saying that is unsupported (or that it failed to produce JSON), the call is repeated once
+    without it. The prompt must say "JSON".
+    `meta`, when given, receives `finish_reason` and token counts from the response (no content)."""
     cfg = load_config(db)
     prompt = f"{system}\n\n---\n\n{user}"
     started = time.monotonic()
@@ -203,10 +213,17 @@ def complete(
         "max_tokens": max_tokens,
         "stream": False,
     }
+    if reasoning_effort in ("low", "medium", "high") and cfg.model.startswith("openai/gpt-oss"):
+        body["reasoning_effort"] = reasoning_effort
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
     url = cfg.base_url.rstrip("/") + "/chat/completions"
     try:
         with httpx.Client(timeout=cfg.timeout_seconds) as client:
             r = client.post(url, json=body, headers=headers)
+            if json_mode and r.status_code == 400 and _mentions_format(r):
+                body.pop("response_format", None)
+                r = client.post(url, json=body, headers=headers)
     except httpx.ConnectError as e:
         _log(db, feature, cfg, prompt, "", started, "connection refused")
         raise AIError(
@@ -228,7 +245,10 @@ def complete(
         }.get(r.status_code, "")
         raise AIError(f"The AI service returned an error ({r.status_code}): {detail}.{hint}")
     try:
-        text = r.json()["choices"][0]["message"]["content"] or ""
+        data = r.json()
+        text = data["choices"][0]["message"]["content"] or ""
+        if meta is not None:
+            _fill_meta(meta, data)
     except (ValueError, KeyError, IndexError) as e:
         _log(db, feature, cfg, prompt, "", started, "unexpected response")
         raise AIError("The AI service returned a response in an unexpected format.") from e
@@ -237,6 +257,29 @@ def complete(
     if not text:
         raise AIError("The AI service returned an empty answer.")
     return text
+
+
+def _mentions_format(r: httpx.Response) -> bool:
+    detail = _error_detail(r).lower()
+    return (
+        "response_format" in detail
+        or "json_object" in detail
+        or "json mode" in detail
+        or "failed to generate json" in detail  # JSON mode on, but the model's text was not JSON
+    )
+
+
+def _fill_meta(meta: dict, data: dict) -> None:
+    """Only the finish reason and token counts; never any text."""
+    reason = data["choices"][0].get("finish_reason")
+    meta["finish_reason"] = reason if isinstance(reason, str) else None
+    usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
+    for key in ("prompt_tokens", "completion_tokens"):
+        if isinstance(usage.get(key), int):
+            meta[key] = usage[key]
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, dict) and isinstance(details.get("reasoning_tokens"), int):
+        meta["reasoning_tokens"] = details["reasoning_tokens"]
 
 
 def safe_url(url: str | None) -> str:

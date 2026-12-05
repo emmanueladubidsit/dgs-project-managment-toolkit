@@ -18,6 +18,9 @@ if "test" not in TEST_URL.rsplit("/", 1)[-1]:
     raise RuntimeError(f"Refusing to run tests against a non-test database: {TEST_URL}")
 os.environ["DATABASE_URL"] = TEST_URL  # must happen before the app is imported
 os.environ["SYNC_INTERVAL_SECONDS"] = "0"  # no background sync during tests
+# Tests must never pick up the owner's real AI service or key from backend/.env.
+for _name in ("AI_PROVIDER", "AI_BASE_URL", "AI_MODEL", "AI_API_KEY"):
+    os.environ[_name] = "disabled" if _name == "AI_PROVIDER" else ""
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -37,7 +40,7 @@ DATA_TABLES = [
     "methodology_stages", "methodologies", "document_task_links", "project_documents",
     "document_roots", "suggestions", "voice_notes", "system_settings", "ai_interactions",
     "tracker_entries", "repo_explorer_progress", "repo_code_graphs", "repo_analyses",
-    "code_events", "project_connections", "design_documents", "design_systems",
+    "code_events", "project_connections", "design_images", "design_documents", "design_systems",
 ]  # fmt: skip
 
 

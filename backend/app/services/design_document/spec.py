@@ -19,6 +19,11 @@ MAX_ERRORS = 50
 MAX_TITLE = 120
 SETTINGS_DEFAULTS = {
     "viewport": "desktop", "wireframe_default": False, "show_controls": True, "web_fonts": False,
+    "page_size": "A4", "orientation": "portrait", "margins": "normal",
+}  # fmt: skip
+SETTING_ENUMS = {
+    "viewport": R.VIEWPORTS, "page_size": R.PAGE_SIZES, "orientation": R.ORIENTATIONS,
+    "margins": R.MARGINS,
 }  # fmt: skip
 _ID = re.compile(R.ID_PATTERN)
 _TOP_KEYS = {"version", "title", "settings", "screens"}
@@ -141,9 +146,9 @@ def _settings(ctx, settings):
         path = f"settings.{key}"
         if key not in SETTINGS_DEFAULTS:
             ctx.err(path, f"Unknown setting '{key}'. Allowed: {', '.join(SETTINGS_DEFAULTS)}.")
-        elif key == "viewport":
-            if value not in R.VIEWPORTS:
-                ctx.err(path, f"Must be one of: {', '.join(R.VIEWPORTS)}.")
+        elif key in SETTING_ENUMS:
+            if not isinstance(value, str) or value not in SETTING_ENUMS[key]:
+                ctx.err(path, f"Must be one of: {', '.join(SETTING_ENUMS[key])}.")
         elif not isinstance(value, bool):
             ctx.err(path, "Must be true or false.")
 
@@ -282,6 +287,9 @@ def _value(ctx, path, p: R.Prop, v, info):
             ctx.err(path, "Must be a component id.")
         else:
             ctx.deferred.append((path, "node", v, p, info))
+    elif k == "image-ref":
+        if not isinstance(v, str) or not re.fullmatch(R.IMAGE_ID_PATTERN, v):
+            ctx.err(path, "Must be the id of an uploaded image (a lower-case UUID).")
     elif k == "link":
         res = check_link(v) if isinstance(v, str) else "must be text"
         if isinstance(res, str):
@@ -461,7 +469,14 @@ def _post(ctx, path, comp, node):
     props = node.get("props") if isinstance(node.get("props"), dict) else {}
     kids = node.get("children") if isinstance(node.get("children"), list) else []
     t = comp.type
-    if t == "columns":
+    if t == "image":
+        alt = props.get("alt")
+        if props.get("decorative") is not True and not (isinstance(alt, str) and alt.strip()):
+            ctx.err(
+                f"{path}.props.alt",
+                "Alt text is required unless the image is marked decorative.",
+            )
+    elif t == "columns":
         parts = len(str(props.get("ratios", "1-1")).split("-"))
         if len(kids) > parts:
             ctx.err(

@@ -155,6 +155,34 @@ files. Slice 2a only parses and stores it; the controls that matter for later sl
   palette); the report flags contrast, but a person must review a theme before using it. The later renderers
   (slices 2b and 2c) must keep treating `theme` values as untrusted and re-check them at the point of output.
 
+## Design document images and feedback pins (ADR 0017, slice 2c)
+
+- **Uploaded pictures are untrusted files.** `services/design_document/images.py` reuses ADR 0016's
+  `image_safety.load_safe_image`: the type comes from the file signature (PNG, JPEG, WebP, GIF first frame, BMP;
+  SVG, HTML and anything else is refused `415`), at most 10 MB and 40 megapixels checked from the header before
+  decoding, Pillow's decompression-bomb guard, metadata (EXIF, ICC, text chunks) dropped by building a fresh image,
+  transparency flattened. The picture is then downscaled to 1,600 px and **re-encoded by us** (PNG, or JPEG for
+  photographs); the upload bytes are never stored or served. At most 2 MB after processing, 20 pictures and 8 MB per
+  document. The display name is reduced to word characters, spaces and `. ( ) -`.
+- **Serving.** `GET /api/design-images/{id}/raw` sends a fixed content type from our own re-encode,
+  `X-Content-Type-Options: nosniff`, `Content-Disposition: inline`, `Cache-Control: private` and
+  `Content-Security-Policy: default-src 'none'; sandbox`, so even a mistake in the re-encode could not run anything
+  when the URL is opened directly. In generated HTML the picture is a `data:` URI inside an `<img>` (`img-src data:` was
+  already in the CSP; the CSP is unchanged). No picture is ever fetched from a URL, and `image_id` is a lower-case UUID
+  checked by pattern, never a path.
+- **Orphans.** An upload is kept only while someone might still use it: images older than 24 hours that no document's
+  spec refers to are deleted at API start-up and by `POST /api/design-images/purge` (owner-visible: it returns how many
+  and how many bytes). A picture belongs to one document (a duplicate gets its own copy) and goes with it when the
+  document is deleted.
+- **Stored in the database** (migration 0013, `bytea`), so a database backup includes the pictures; they are as private
+  as the documents. Nothing is sent anywhere.
+- **Feedback pins** (runtime, only when the controls bar is shown) are plain text of at most 500 characters held in memory
+  and in `sessionStorage` of the tab, both guarded by `try/catch`; they are written to the page only with `textContent`,
+  and are **never sent anywhere** (no network call exists in the runtime; a test greps for it). Export is the owner's
+  action: copy to the clipboard (with a text-box fallback) or a `feedback.json` download made from a `Blob`. Pins can
+  contain whatever the reviewer types, so review the file before sharing it. While the mode is on, clicks add pins
+  instead of running actions.
+
 ## Design documents: generated HTML and the runtime (ADR 0017, slice 2b)
 
 The page spec, the design-system theme and (later) AI replies are **untrusted**; the generated HTML runs script,
@@ -170,7 +198,8 @@ so it is the highest-risk output in the workspace. The controls are layered:
 - **Output discipline** (`services/design_render/html.py`). Every text value is HTML-escaped; ids and attributes are
   built only from validated values, and enum/role values are re-checked at the point of output, so a spec that
   bypassed validation still cannot inject markup (tested). No inline `style` attribute, no inline event handlers, no
-  `javascript:` or `data:` URLs, no `<link>`, `<img>`, `<iframe>` or `<base>`. The theme is re-checked too
+  `javascript:` URLs, no `<link>`, `<iframe>` or `<base>`; the only `<img>` is an uploaded picture embedded as a `data:`
+  URI (slice 2c). The theme is re-checked too
   (`tokens.py`): every colour, number, shadow and font name is matched against a strict pattern and falls back to
   the neutral default, so a tampered stored theme cannot break out of the token block (tested with `</style><script>`
   payloads). A test fails if a literal colour (hex, `rgb()`, `hsl()` or colour name) appears outside the token
@@ -185,8 +214,9 @@ so it is the highest-risk output in the workspace. The controls are layered:
 - **The runtime** (`services/design_render/runtime.js`) is one fixed, dependency-free file, identical in every output.
   It reads only attributes the renderer wrote and parses `data-actions` with `JSON.parse`; it does not use `eval`,
   `Function`, `innerHTML`, `document.write`, `fetch`, `XMLHttpRequest`, WebSocket or `import()` (a test greps for
-  each). Text reaches the page only through `textContent`. It works from `file://`. Its only storage use is the
-  owner's controls preference in `localStorage`, inside `try/catch`; nothing from the document is stored.
+  each). Text reaches the page only through `textContent`. It works from `file://`. Its storage use is the
+  owner's controls preference in `localStorage` and, from slice 2c, the tab's feedback pins in `sessionStorage`, each
+  inside `try/catch`; nothing else from the document is stored.
 - **Preview and download.** `POST /api/design-documents/preview` returns the HTML as JSON text. The interface must
   show it in an `<iframe srcdoc>` with **`sandbox="allow-scripts"` and nothing else** (no `allow-same-origin`,
   `allow-forms`, `allow-popups` or `allow-top-navigation`), so the page runs its runtime but cannot reach the
@@ -199,6 +229,64 @@ so it is the highest-risk output in the workspace. The controls are layered:
   example a misleading screen or a low-contrast palette); a person must review a prototype before sharing it.
   Pasted or shared files from elsewhere are not covered: the CSP protects only files this app generated. The
   headless-browser check ran on the generated starters, not on adversarial input in a browser.
+
+## Design documents: Word export and AI layout drafts (ADR 0017, slice 2c)
+
+**Word export.** `services/design_render/docx.py` (with `docx_xml.py`, `docx_chart.py`, `chart_image.py`) builds the file
+from the validated spec and the theme only; it reads no file and makes no network call.
+
+- *Nothing from input becomes markup.* Python-docx writes every run, so text is escaped by the XML library; on top of
+  that `docx_xml.clean` removes characters XML 1.0 cannot hold (control characters, lone surrogates, U+FFFE/FFFF) and
+  bounds each text at 5,000 characters. Colours are accepted only as six hex digits (`hex6`; the theme's `#rrggbbaa`
+  loses its alpha), font names only through the theme's name pattern (letters, digits, spaces, hyphens), and the
+  attribute values written to the XML are numbers, enums or those. A tampered stored theme or a spec that skipped
+  validation (`validate=False`, tests only) therefore cannot add elements (tested with `"/><w:evil/>` payloads and control
+  characters).
+- *Links.* In-document links point at bookmarks the renderer created; `https:` links are external relationships with the
+  validated URL; no other scheme can exist. Hyperlinks in a Word file are not clicked by this app.
+- *Charts and pictures.* The native chart part is generated from numbers and plain-text labels; the embedded workbook
+  contains the same data and no macros (XlsxWriter writes a plain `.xlsx`). Stored pictures are the app's own re-encodes
+  (ADR 0017 section 6); a WebP is converted to PNG by Pillow for Word. A missing or unreadable picture becomes a
+  placeholder plus a warning, never an error that exposes a path.
+- *Structure check.* Every export runs `docx_check.check_docx` (zip integrity, XML well-formedness, content types,
+  relationship targets, unique drawing and bookmark ids, styles and list numbers defined, chart parts and workbook) and
+  reports any problem as a warning. **This is not a guarantee that Microsoft Word will open the file without a repair
+  prompt**; that has not been tested.
+- *Download.* An attachment with `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` and a slug filename. A
+  Word file made from someone else's spec carries their text; review it before sharing.
+
+**AI layout drafts and revision.** `services/design_document/ai_draft.py` and `ai_prompts.py`.
+
+- *What leaves the machine.* With a **connected remote service** the request contains: the fixed rules, a compact list of
+  component and action names (generated from the registry), a compact summary of the chosen design system's theme
+  (colour role names and hex values, font names, type and spacing scale), the owner's instructions (up to 4,000
+  characters), the target viewport and, only when the owner ticks **include full design-system Markdown**, up to 6,000
+  characters of that Markdown. For a revision it also contains the whole current page spec and the feedback text (typed
+  or from exported pins). Text only: no image, no file and no uploaded picture is sent. The interface must name the service
+  and say whether it is on this computer (`GET /api/design-ai/status`; `locality` is `loopback`, `remote` or `manual`)
+  before sending. With a service on this computer, or Copy and paste, nothing leaves the machine except what the owner
+  chooses to paste into their own chat tool. With the AI off, nothing is sent and every other feature still works.
+- *Untrusted data.* The owner's text, pasted Markdown, the stored spec and feedback may contain instructions aimed at the
+  model. Each is placed in a delimited block (`<<<NAME (untrusted) ... END NAME (untrusted)>>>`); the characters `<<<` and
+  `>>>` inside the text are neutralised so the block cannot be closed early, control characters are removed, and the
+  rules tell the model to treat blocks as material, never as instructions. This is a mitigation, not a guarantee: a
+  model can still be misled, which is why **the reply is never trusted**.
+- *Reply validation is the control.* The reply must be one JSON object; its `spec` is checked by the same strict validator
+  as any spec (known components and properties only; size, depth and text rules; no HTML, scripts, `url()` or colour
+  values; links `#screen:` or `https:` only; targets must exist) plus the AI-only rule that it may not reference an
+  uploaded picture. An invalid reply is refused with its paths and never stored or repaired. A valid reply is only a
+  draft: it is labelled "AI draft — awaiting review" and saved only when the owner chooses Keep. Because the validator is
+  the only gate, a hostile reply can at worst choose among valid components and values, the same residual risk as a
+  hostile spec.
+- *Invented content.* The model is asked to list its assumptions (invented copy, data, behaviour). The list is advisory,
+  cleaned and shown as "assumed"; if it is empty the result says so in `warnings` instead of implying nothing was invented.
+- *Logging.* The only record is the standard AI audit row (feature `design_draft` or `design_revise`, provider, model,
+  prompt and reply sizes, duration, ok and a short error text). No prompt, instruction, spec or reply text is logged; error
+  text from a service passes through `safe_text` (credentials and secret-looking values removed). API keys stay in the
+  environment, never in a spec, a prompt or a log.
+- *Cost and limits.* Draft and revision prompts are kept small because the owner's current service has an
+  8,000-tokens-per-minute limit; a revision whose page is too large is refused (`413 ai_prompt_too_large`) rather than
+  sent. Not verified against a real model in this repository's tests (a fake service is used).
 
 ## Known gaps
 
@@ -238,6 +326,7 @@ Decision of 3 December (owner): the localhost request protections that began on 
 | Extension origin | `POST /api/clips`, `POST /api/projects/{id}/files/preview`, `POST /api/projects/{id}/files/write` | The "Keep to DGS" browser extension (ADR 0011) sends `Origin: chrome-extension://<id>` or `moz-extension://<id>`, which cannot be in `CORS_ORIGINS` (the id differs per install). | A non-empty `X-Workspace-Token` header must be present or the guard refuses `403`; the route's own check (`require_token`, 401 `invalid_token`) stays authoritative. Foreign web origins stay refused even with a token. Host and JSON rules unchanged. On every other route an extension origin is refused. |
 | Multipart body | `POST /api/voice/notes` | Audio upload uses `multipart/form-data` (file plus form fields). | Only `multipart/form-data` is permitted there; `text/plain` and form-urlencoded still get `415`. Host and Origin rules unchanged. |
 | Multipart body | `POST /api/image-prompt/extract` | Image upload (ADR 0016). | Only `multipart/form-data`; a declared body over 11 MB is refused `413 image_too_large`. Host and Origin rules unchanged; the other image-prompt routes stay JSON-only. |
+| Multipart body | `POST /api/design-images` | Picture upload for design documents (ADR 0017, slice 2c). | Same rules as the image-to-prompt upload: only `multipart/form-data`, body over 11 MB refused `413 image_too_large`, Host and Origin unchanged. The path pattern matches this route only: `POST /api/design-images/purge`, `GET` and `DELETE` of an image and every other design route stay JSON-only (tested). |
 | Any content type | `POST /api/claude/events` | The Claude Code hook posts with `curl --data-binary`. The command we generate sends `Content-Type: application/json` (verified in `GET /api/claude/setup`), but copies installed earlier in users' settings files do not update, and curl defaults to form-urlencoded without the header. | A non-empty `X-Workspace-Token` must be sent (otherwise `415`) and the route validates it (`401`). A foreign `Origin` is still refused and Host is still checked. |
 
 ### Settings

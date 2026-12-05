@@ -203,7 +203,7 @@ def test_no_inline_handlers_javascript_urls_or_style_attributes(sid, pages):
 
 def test_runtime_is_fixed_small_and_free_of_dynamic_code():
     src = runtime_source()
-    assert len(src.encode()) < 30_000 and "</script" not in src.lower()
+    assert len(src.encode()) < 48_000 and "</script" not in src.lower()
     for banned in (
         "eval(",
         "Function(",
@@ -225,10 +225,16 @@ def test_runtime_is_fixed_small_and_free_of_dynamic_code():
     assert (
         src.count("localStorage.getItem") == 1
         and src.count("localStorage.setItem") == 1
-        and "sessionStorage" not in src
+        and src.count("sessionStorage.getItem") == 1  # feedback pins (slice 2c), tab-scoped
+        and src.count("sessionStorage.setItem") == 1
         and "document.cookie" not in src
     )
-    for call in ("localStorage.getItem", "localStorage.setItem"):
+    for call in (
+        "localStorage.getItem",
+        "localStorage.setItem",
+        "sessionStorage.getItem",
+        "sessionStorage.setItem",
+    ):
         assert "try {" in src[src.index(call) - 400 : src.index(call)], call
     assert runtime_hash(src).startswith("sha256-")
     assert render_html(starter_spec("form"), None)[0] == render_html(starter_spec("form"), None)[0]
@@ -581,6 +587,165 @@ def test_table_striping_follows_the_theme_unless_overridden():
     assert render_html(spec, theme)[0].count('class="dgs-t striped"') == 2
 
 
+# ---------------------------------------------------------------- images and pins fixtures
+IMG_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+def _png_record(image_id=IMG_ID, name="red.png"):
+    import io
+
+    from PIL import Image
+
+    from app.services.design_document.images import ImageRecord
+
+    buf = io.BytesIO()
+    Image.new("RGB", (8, 8), (200, 30, 30)).save(buf, format="PNG")
+    return ImageRecord(image_id, "image/png", buf.getvalue(), 8, 8, name)
+
+
+def _pin_spec(settings=None):
+    s = small(
+        node("title", "heading", {"text": "Pin test", "level": 1}),
+        node("intro", "text", {"text": "Some introductory text."}),
+        node("pic", "image", {"image_id": IMG_ID, "alt": "A red square", "caption": "Figure 1"}),
+        node("deco", "image", {"image_id": IMG_ID, "decorative": True, "fit": "contain"}),
+        node("go", "button", {"label": "Next"}, actions=[{"on": "click", "type": "navigate", "screen": "other"}]),
+        node("openm", "button", {"label": "Open"}, actions=[{"on": "click", "type": "open_modal", "target": "m1"}]),
+        node("m1", "modal", {"title": "Dialog"}, [node("mtext", "text", {"text": "In the dialog"})]),
+        settings=settings,
+        title="Pins page",
+    )  # fmt: skip
+    s["screens"].append(
+        {"id": "other", "name": "Other", "root": node("r2", "stack", {}, [node("t2", "text", {"text": "Second"})])}
+    )  # fmt: skip
+    return s
+
+
+def _pin_pages():
+    images = {IMG_ID: _png_record()}
+    return {
+        "pins": render_html(_pin_spec(), None, images)[0],
+        "nocontrols": render_html(_pin_spec({"show_controls": False}), None, images)[0],
+    }
+
+
+def _markup(html):
+    return re.sub(r"<script>.*?</script>|<style.*?</style>", "", html, flags=re.S)
+
+
+def _image_page(props, images=None, settings=None):
+    spec = small(node("pic", "image", props), settings=settings)
+    html, warnings = render_html(
+        spec, None, images if images is not None else {IMG_ID: _png_record()}
+    )
+    return html, [w for w in warnings if "image" in w.lower()]  # not the unrelated theme notes
+
+
+def test_a_real_image_is_embedded_as_a_data_uri_with_alt_fit_width_and_caption():
+    html, warnings = _image_page({"image_id": IMG_ID, "alt": "A red square", "caption": "Fig 1",
+                                  "fit": "contain", "width": "narrow"})  # fmt: skip
+    assert warnings == []
+    rec = _png_record()
+    uri = "data:image/png;base64," + base64.b64encode(rec.data).decode()
+    assert f'src="{uri}"' in html
+    assert 'alt="A red square"' in html and 'class="dgs-pic fit-contain"' in html
+    assert "<figcaption>Fig 1</figcaption>" in html and "dgs-figure w-narrow" in html
+    assert 'data-node="pic"' in html and 'data-node-type="image"' in html
+    assert html.count("<img") == 1 and 'width="8"' in html and 'height="8"' in html
+    cover = _image_page({"image_id": IMG_ID, "alt": "x"})[0]
+    assert "fit-cover" in cover and "w-full" in cover  # defaults
+
+
+def test_a_decorative_image_has_empty_alt_and_a_presentation_role():
+    html = _image_page({"image_id": IMG_ID, "decorative": True, "alt": "ignored"})[0]
+    img = re.search(r"<img[^>]*>", html).group(0)
+    assert 'alt=""' in img and 'role="presentation"' in img and "ignored" not in img
+    placeholder = _image_page({"decorative": True})[0]
+    assert 'aria-hidden="true"' in placeholder and 'role="img"' not in placeholder
+
+
+def test_without_a_chosen_picture_the_labelled_placeholder_is_shown_without_a_warning():
+    html, warnings = _image_page({"alt": "Screenshot of the board"})
+    assert warnings == [] and "<img" not in html
+    assert 'role="img" aria-label="Screenshot of the board"' in html
+    assert '<span class="dgs-img-label">Screenshot of the board</span>' in html
+
+
+def test_a_missing_picture_renders_the_placeholder_and_a_warning():
+    html, warnings = _image_page({"image_id": IMG_ID, "alt": "Gone"}, images={})
+    assert "<img" not in html and 'aria-label="Gone"' in html
+    assert len(warnings) == 1 and "'pic'" in warnings[0] and "not found" in warnings[0]
+    unresolved = render_html(small(node("p", "image", {"image_id": IMG_ID, "alt": "x"})), None)[1]
+    assert any("not found" in w for w in unresolved)  # no images passed at all
+
+
+def test_image_text_is_escaped_and_the_page_stays_safe():
+    spec = small(
+        node("pic", "image", {"image_id": IMG_ID, "alt": 'Say "hi" & more', "caption": "a&b"})
+    )
+    html = render_html(spec, None, {IMG_ID: _png_record(name='x"><script>.png')})[0]
+    assert 'alt="Say &quot;hi&quot; &amp; more"' in html and "a&amp;b" in html
+    assert html.lower().count("<script") == 1  # still only the runtime
+    scan = Scan(html)
+    assert not [1 for _t, k, _v in scan.attrs if k.startswith("on") or k == "style"]
+
+
+def test_pages_with_pictures_keep_the_csp_one_script_and_no_literal_colours():
+    html = _image_page({"image_id": IMG_ID, "alt": "x"})[0]
+    csp = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', html).group(1)
+    assert csp == (
+        f"default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+        f"script-src '{runtime_hash()}'; base-uri 'none'; form-action 'none'"
+    ).replace("'", "&#x27;")
+    scan = Scan(html)
+    assert len(scan.scripts) == 1 and scan.scripts[0] == runtime_source()
+    body = re.sub(
+        r"<style.*?</style>|<script.*?</script>|data:image/[a-z]+;base64,[A-Za-z0-9+/=]+",
+        "",
+        html,
+        flags=re.S,
+    )
+    assert not re.search(r"#[0-9a-fA-F]{6}\b", re.sub(r'href="#[^"]*"', "", body))
+    assert not re.search(r"\b(?:rgb|hsl)a?\(", body)
+    css = scan.styles["dgs-styles"]
+    assert not re.search(r"#[0-9a-fA-F]{3,8}\b", css) and "url(" not in css.lower()
+
+
+def test_every_component_has_a_stable_data_node_attribute(pages):
+    for sid in STARTERS:
+        spec = starter_spec(sid)
+        html = pages[sid]
+        found = set(re.findall(r'data-node="([^"]+)"', _markup(html)))
+        assert found == set(all_ids(spec)), (sid, set(all_ids(spec)) ^ found)
+        assert _markup(html).count("data-node-type=") == _markup(html).count(' data-node="')
+    # the same input gives the same ids (stable across renders)
+    assert render_html(starter_spec("form"), None)[0] == render_html(starter_spec("form"), None)[0]
+
+
+def test_the_controls_bar_has_a_feedback_toggle_only_when_controls_are_shown():
+    pins = _pin_pages()
+    assert "data-feedback-toggle" in _markup(pins["pins"])
+    assert 'aria-pressed="false"' in _markup(pins["pins"])
+    assert "data-feedback-toggle" not in _markup(pins["nocontrols"])
+    assert "data-controls-bar" not in _markup(pins["nocontrols"])
+
+
+def test_modals_carry_a_data_node_too():
+    html = _pin_pages()["pins"]
+    assert re.search(
+        r'<div[^>]*data-modal="m1"[^>]*data-node="m1"[^>]*data-node-type="modal"', html
+    )
+
+
+def test_wireframe_css_hides_pictures_and_the_runtime_stores_pins_only_in_session_storage():
+    css = Scan(_pin_pages()["pins"]).styles["dgs-styles"]
+    assert 'html[data-wireframe="true"] .dgs-pic{display:none}' in css
+    src = runtime_source()
+    for needle in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "innerHTML"):
+        assert needle not in src
+    assert "feedback.json" in src and "version: 1" in src
+
+
 # ---------------------------------------------------------------- behaviour in a real browser
 def _node_ok():
     return shutil.which("node") is not None and PLAYWRIGHT.is_dir()
@@ -596,6 +761,8 @@ def test_runtime_in_headless_chromium_from_file_urls(tmp_path):
         (pages_dir / f"{sid}.html").write_text(
             render_html(starter_spec(sid), None)[0], encoding="utf-8"
         )
+    for name, page_html in _pin_pages().items():
+        (pages_dir / f"{name}.html").write_text(page_html, encoding="utf-8")
     (pages_dir / "dark.html").write_text(
         render_html(starter_spec("landing"), dark_theme())[0], encoding="utf-8"
     )
@@ -625,6 +792,18 @@ def test_runtime_in_headless_chromium_from_file_urls(tmp_path):
         "controls: wireframe",
         "console errors",
         "390 px",
+        "image: the embedded data URI",
+        "image: wireframe",
+        "pins: a click adds",
+        "pins: Esc cancels",
+        "pins: Enter on a focused",
+        "pins: delete renumbers",
+        "pins: kept in sessionStorage",
+        "pins: absent when the controls bar is off",
+        "export: Copy feedback",
+        "export: JSON has exactly",
+        "export: Download feedback",
+        "srcdoc iframe: clipboard unavailable",
     ):
         assert expected in names, expected
-    assert len(results) >= 60
+    assert len(results) >= 90

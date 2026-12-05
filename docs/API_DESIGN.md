@@ -358,12 +358,12 @@ Every leaf of the theme is a token: `{ value, source, line, note? }`.
   Primary on background uses the 4.5 threshold because primary is also used for links and text.
 - `stats.unmapped` counts value-like lines the reader could not place.
 
-## Design components, starters and documents (ADR 0017, slice 2b)
+## Design components, starters and documents (ADR 0017, slices 2b and 2c)
 
 A **document** is a *page spec* (JSON) that is rendered with a design system's theme into one self-contained,
 interactive HTML prototype. The page spec is untrusted input: it is validated strictly (unknown types, properties
 and actions are rejected, never repaired) before it is stored or rendered. Errors use the standard shape; the
-request guard applies (JSON bodies only). Word (`format=docx`) arrives in slice 2c.
+request guard applies (JSON bodies only, except the one image upload route below). Word (`format=docx`) is added by the Word renderer of slice 2c (documented in its own entry).
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
@@ -378,7 +378,7 @@ request guard applies (JSON bodies only). Word (`format=docx`) arrives in slice 
 | `PATCH` | `/api/design-documents/{id}` | `{ name?, spec?, design_system_id? }` | full document |
 | `DELETE` | `/api/design-documents/{id}` | | `204`; allowed at any time |
 | `POST` | `/api/design-documents/{id}/duplicate` | | `201` full document named `<name> (copy)` |
-| `GET` | `/api/design-documents/{id}/render?format=html` | | the HTML as an attachment (`text/html; charset=utf-8`, `Content-Disposition: attachment; filename="<slug>.html"`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`); `format=docx` returns `422 docx_not_available` ("arrives in slice 2c"); any other format `422 invalid_format` |
+| `GET` | `/api/design-documents/{id}/render?format=html` | | the HTML as an attachment (`text/html; charset=utf-8`, `Content-Disposition: attachment; filename="<slug>.html"`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`); `format=docx` (with `charts` and `notes`) returns the Word file, see "Word export" below; any other format `422 invalid_format` |
 
 **Errors.** `422 invalid_spec` on create, patch and preview, with `details: [{ path, message }]` and a `message`
 naming the count and the first problem; `413 spec_too_large` over 1 MB; `404` for an unknown document, design
@@ -401,13 +401,14 @@ Preview HTML is JSON text meant for a **sandboxed `srcdoc` iframe with `sandbox=
 {
   "version": 1,
   "title": "Plain text, at most 120 characters",
-  "settings": { "viewport": "desktop|tablet|phone", "wireframe_default": false, "show_controls": true, "web_fonts": false },
+  "settings": { "viewport": "desktop|tablet|phone", "wireframe_default": false, "show_controls": true, "web_fonts": false,
+                "page_size": "A4|Letter", "orientation": "portrait|landscape", "margins": "narrow|normal|wide" },
   "screens": [ { "id": "home", "name": "Home", "root": Node } ]
 }
 ```
 
 `Node = { "id", "type", "props"?: {}, "children"?: [Node], "actions"?: [Action] }`. `Action = { "on", "type", ...params }`.
-`settings` is optional and may be partial; unknown keys are rejected. Limits: spec at most 1 MB of JSON, 2,000
+`settings` is optional and may be partial; unknown keys are rejected. Defaults: `viewport` `desktop`, `wireframe_default` `false`, `show_controls` `true`, `web_fonts` `false`, `page_size` `A4`, `orientation` `portrait`, `margins` `normal` (the last three are the Word page setup; the HTML renderer ignores them). Limits: spec at most 1 MB of JSON, 2,000
 components in total, nesting depth 8 (the root is depth 1), 40 screens, 6 actions per component. Screen and
 component ids are unique (screens and components have separate namespaces) and match `^[a-z0-9_-]{1,40}$`. A
 screen's `root` is one of `stack`, `row`, `columns`, `grid`, `section`, `card`.
@@ -417,7 +418,7 @@ Rules that apply everywhere: all text is **plain text** (tag-like text such as `
 `[label](link)` only); colours are **role names** (`primary`, `muted_text`, ...), never literals; spacing, radius,
 shadow and width are theme-scale names or small enums (no px values); links are `#screen:<id>` (a screen of this
 document) or `https://` URLs only; `style`, `class`, `html`, `src` and event properties do not exist, so they are
-rejected as unknown. An `image` is a labelled placeholder with required alt text; images arrive in slice 2c.
+rejected as unknown. An `image` shows an uploaded picture by `image_id` (see below) or, until one is chosen, a labelled placeholder.
 
 **Error paths** use `screens[0].root.children[2].props.variant`, `...props.items[1].label`, `...actions[0].screen`,
 `...props.rows[3]` and `$` for the whole document; for example `{ "path": "screens[0].root.children[2].props.variant",
@@ -430,9 +431,15 @@ rejected as unknown. An `image` is a labelled placeholder with required alt text
   "spec_version": 1,
   "limits": { "max_spec_bytes": 1048576, "max_nodes": 2000, "max_depth": 8, "max_screens": 40, "max_actions_per_node": 6, "max_title_length": 120 },
   "id_pattern": "^[a-z0-9_-]{1,40}$", "state_key_pattern": "^[a-z][a-z0-9_]{0,29}$",
-  "kinds": ["text","enum","bool","number","list","table-data","chart-data","color-role","space","screen-ref","link","node-ref"],
-  "settings": [ { "name": "viewport", "kind": "enum", "options": ["desktop","tablet","phone"], "default": "desktop" }, "..." ],
-  "vocabularies": { "colour_roles": [12 roles], "space": [...], "radius": [...], "shadow": [...], "width": [...], "tones": [...], "events": ["click","change","submit","load"] },
+  "image_id_pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+  "kinds": ["text","enum","bool","number","list","table-data","chart-data","color-role","space","screen-ref","link","node-ref","image-ref"],
+  "settings": [ { "name": "viewport", "kind": "enum", "options": ["desktop","tablet","phone"], "default": "desktop" },
+                { "name": "wireframe_default", "kind": "bool", "default": false }, { "name": "show_controls", "kind": "bool", "default": true },
+                { "name": "web_fonts", "kind": "bool", "default": false },
+                { "name": "page_size", "kind": "enum", "options": ["A4","Letter"], "default": "A4" },
+                { "name": "orientation", "kind": "enum", "options": ["portrait","landscape"], "default": "portrait" },
+                { "name": "margins", "kind": "enum", "options": ["narrow","normal","wide"], "default": "normal" } ],
+  "vocabularies": { "colour_roles": [12 roles], "space": [...], "radius": [...], "shadow": [...], "width": [...], "tones": [...], "events": ["click","change","submit","load"], "image_fit": ["cover","contain"] },
   "categories": ["layout","content","navigation","inputs","surfaces","data"],
   "root_types": ["stack","row","columns","grid","section","card"],
   "components": [ Component ],
@@ -460,11 +467,12 @@ also has the common prop `show_if`.
 | `screen-ref` | the id of a screen of this document | |
 | `link` | `#screen:<id>` or an `https://` URL | |
 | `node-ref` | the id of a component of this document, of one of `ref_types` (or any if null) | `ref_types` |
+| `image-ref` | the id (lower-case UUID) of an image uploaded with `POST /api/design-images`; optional until one is chosen. Only the shape is checked by `/validate`; existence is checked when the document is saved | |
 
 The 31 components by category: **layout** `stack`, `row`, `columns` (`ratios`: `1-1 1-2 2-1 1-3 3-1 1-1-1 1-2-1 2-1-1
 1-1-1-1`), `grid` (`columns` 1 to 6), `section`, `card`, all with the flow-based layout props `align`, `justify`, `gap`,
 `padding`, `width` (`auto full narrow medium wide`), `background` (colour role), `radius`, `shadow` (no x/y
-positions); **content** `heading`, `text`, `list`, `divider`, `spacer`, `badge`, `avatar`, `alert`, `image`;
+positions); **content** `heading`, `text`, `list`, `divider`, `spacer`, `badge`, `avatar`, `alert`, `image` (below);
 **navigation** `navbar`, `side_menu`, `tabs` (children are `tab`s, which are valid only there), `tab`, `breadcrumb`,
 `pagination`, `footer`; **inputs** `button` (variants `primary secondary ghost danger`, sizes `sm md lg`), `input`
 (`input_type`: `text password email number select checkbox radio switch textarea`; `name` is its state key; `pattern`
@@ -473,6 +481,14 @@ is a preset: `none digits letters alphanumeric email phone https_url`, never fre
 (children are collapsibles), `toast_trigger`; **data** `table` (`columns`, `rows`, `striped` `auto|yes|no`, `sortable`,
 `filterable`, `paginated`, `page_size`, `empty_text`) and `chart` (`chart_type`: `bar line pie donut`, `data`, axis
 labels, `show_legend`, `height`). The registry is the source of truth; the list above is a summary of it.
+
+**`image` props:** `image_id` (`image-ref`, optional), `alt` (text, at most 160; **required unless `decorative` is true** - the
+registry marks `alt` as not required and says so in its `help`, the validator enforces the rule and reports it at
+`...props.alt`), `decorative` (bool, default false), `fit` (`cover|contain`, default `cover`), `aspect` (`1-1 4-3 16-9 3-1`,
+default `16-9`), `width` (`auto full narrow medium wide`, default `full`), `caption` (text, at most 160), `radius`.
+Without `image_id` the component is the labelled placeholder (box with the alt text); with one it is a `<figure>` with
+the picture, `alt` (or `alt=""` and `role="presentation"` when decorative) and the caption. Wireframe mode hides the
+picture and shows the placeholder. A document may use at most 20 distinct images totalling at most 8 MB.
 
 **Actions** are declarative (no scripts, no code strings). Each component lists the events it supports and the action
 types allowed on each: `click` (button, card, badge, avatar: every action except `submit_form`), `change` (input:
@@ -495,7 +511,179 @@ data:; script-src 'sha256-<hash of that script>'; base-uri 'none'; form-action '
 implements the actions, the hash router (`#screen`, with optional `?modal=..&tab.<id>=..&s.<key>=..&theme=..&scenario=..`
 state), dialogs with focus trap and Esc, keyboard tabs and accordion, table sort/filter/paginate, form validation,
 toasts, simulated loading and the controls bar. The only storage use is the owner's controls preference in
-`localStorage`, wrapped in `try/catch`.
+`localStorage`, wrapped in `try/catch`. Every component is written with a stable `data-node="<id>"` and
+`data-node-type="<type>"` (a dialog's wrapper carries them too); the feedback pins use them.
+
+**Images in the HTML.** Pictures are embedded as `data:` URIs (the CSP's `img-src data:` is unchanged). A picture that is
+referenced but missing renders the placeholder and adds a warning (`The image for component '<id>' was not found; a
+placeholder is shown.`) to the `warnings` of `preview`; saving such a document is refused (below).
+
+**Feedback pins.** When the controls bar is shown it has a **Feedback** toggle button (`aria-pressed`). While on,
+clicking a component, or focusing it and pressing Enter, opens a comment box (plain text, at most 500 characters; Ctrl or
+Command + Enter saves, Esc cancels) and adds a numbered marker at that spot; clicks do not run the component's
+action meanwhile. A panel lists the pins (edit, delete; the rest are renumbered), with **Copy feedback** (clipboard, or
+a text box to copy from when the clipboard is unavailable, as in the sandboxed preview) and **Download feedback**
+(`feedback.json`). Pins live in memory and in `sessionStorage` of the tab (both guarded by `try/catch`) and are never
+sent anywhere. Export format:
+
+```json
+{ "version": 1, "document_title": "Plain title", "created_at": "2026-12-05T09:00:00.000Z",
+  "pins": [ { "n": 1, "screen": "home", "node_id": "hero-title", "node_type": "heading", "text": "Make this larger",
+              "viewport": { "w": 1100, "h": 800 }, "theme": "light|dark", "state_hash": "#home?s.plan=team" } ] }
+```
+
+`screen` is the screen id (for a dialog, the screen it belongs to), `node_id` the component id, `state_hash` the share-link
+hash that reproduces the screen, dialog, tabs and state at the time of the pin.
+
+### Design images (ADR 0017, section 6, slice 2c)
+
+Pictures are uploaded separately and referenced from a page spec by `image_id`. The standard error shape applies.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `POST` | `/api/design-images` | `multipart/form-data`: `file` (required), `name` (optional display name) | `201 { id, name, mime, width, height, bytes }` |
+| `GET` | `/api/design-images/{id}` | | the same metadata object |
+| `GET` | `/api/design-images/{id}/raw` | | the stored picture: `Content-Type: image/png` or `image/jpeg` (fixed, from our re-encode), `X-Content-Type-Options: nosniff`, `Content-Disposition: inline; filename="image.png|jpg"`, `Cache-Control: private, max-age=3600`, `Content-Security-Policy: default-src 'none'; sandbox` |
+| `DELETE` | `/api/design-images/{id}` | | `204`; `409 image_in_use` while the document it is attached to still uses it |
+| `POST` | `/api/design-images/purge` | | `200 { purged, freed_bytes }`: deletes images older than 24 hours that no document refers to (also run at API start-up) |
+
+**Upload** is the only multipart route besides the voice and image-to-prompt uploads; the request guard accepts
+`multipart/form-data` on exactly `POST /api/design-images` (and still checks Host and Origin), and refuses a body over
+11 MB with `413 image_too_large` before it is read. The file is checked with ADR 0016's rules: the type comes from the
+file signature (PNG, JPEG, WebP, GIF first frame, BMP; never the name or declared type), at most 10 MB and 40
+megapixels, metadata (EXIF, ICC, text chunks) removed, transparency flattened onto white. It is then reduced to at most
+1,600 px on the long side and **re-encoded by us**: PNG (JPEG for photographs, and as the fall-back when the PNG is over
+2 MB). The result must be at most 2 MB. `name` is reduced to a safe display name (no path or markup characters, at most 80
+characters). Errors: `415 unsupported_image_type`, `413 image_too_large` (over 10 MB, over 40 megapixels or still over 2 MB
+after processing), `400 unreadable_image`, `400 invalid_image` (empty file).
+
+**Attaching.** An uploaded picture is *unattached* until a saved document refers to it. `POST /api/design-documents` and
+`PATCH .../{id}` (when `spec` is sent) check every `image_id` in the spec and attach the pictures to that document:
+`422 unknown_image` (with `details: [{path, message}]`) for an id that does not exist, `422 image_in_other_document` for
+a picture attached to a different document, `422 too_many_images` over 20 distinct pictures, `413
+document_images_too_large` when the referenced pictures total more than 8 MB. `preview` and `render` do not refuse a
+missing picture; they show the placeholder and a warning. Duplicating a document copies its pictures (a picture belongs
+to one document); deleting a document deletes its pictures. **Orphans:** an image older than 24 hours that no document's
+spec refers to (never used, or removed from its document) is deleted by `purge` and at start-up.
+
+### Word export (ADR 0017, section 4, slice 2c)
+
+The Word renderer maps the validated spec and the document's theme onto native Word structures (real heading,
+body and caption styles built from the theme's fonts, colours and type scale; real bulleted and numbered lists, with
+each numbered list restarting at 1; real tables, the data table repeating its header row; shaded and bordered one-cell
+tables for buttons, inputs, alerts, cards and dialogs; tables for columns, rows, grids and navigation; bookmarks and
+in-document hyperlinks between screens; a header (title and screen name) and footer (page X of Y); one Word *section*, so one
+new page, per screen; page size A4/Letter, orientation and margins from the spec's `settings`). It never reads files or
+the network; stored pictures are read by id only. **Opening the result in Microsoft Word has not been verified**:
+the tests open it with python-docx, check the package structure and the chart parts, and an independent reader
+(macOS Quick Look and `textutil`) has displayed it.
+
+| Method | Path | Body or query | Returns |
+| --- | --- | --- | --- |
+| `GET` | `/api/design-documents/{id}/render?format=docx` | optional `charts=native` (default) or `pictures`; `notes=true` | the `.docx` as an attachment |
+| `POST` | `/api/design-documents/render-docx` | `{ spec, design_system_id?, charts?: "native"\|"pictures", notes?: bool }` | the same file for a spec that has **not** been kept; nothing is stored. No id = built-in default theme |
+| `GET` | `/api/design-documents/{id}/docx-report` | same query | `200 { filename, size_bytes, charts, report }`; no file |
+| `POST` | `/api/design-documents/docx-report` | same body as `render-docx` | `200 { filename, size_bytes, charts, report }`; no file, nothing stored |
+
+**The file.** `Content-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document`,
+`Content-Disposition: attachment; filename="<slug>.docx"` (the slug is lower-case letters, digits and hyphens only; the
+saved document's name, or the spec title for an unsaved spec), `X-Content-Type-Options: nosniff`,
+`Cache-Control: no-store`, `X-Export-Substitutions: <n>` and `X-Export-Warnings: <n>` (counts of the report below).
+
+**Report** `{ substitutions: [{ node_id, type, message }], warnings: [text] }`. A *substitution* is something Word cannot
+do and how it was shown instead: hover and click actions (run only in HTML), `show_if` (shown always), tabs (the
+strip, then every panel), collapsibles and accordions (expanded), dialogs (shown open where defined, labelled
+"Dialog (shown open)", and linked from the buttons that open them), table sorting, filtering and paging (every row in
+stored order), form and input validation (not run), select drop-downs (closed, options listed), toasts (a note under
+the button), and charts when exported as pictures. Buttons whose first click action is `navigate`, `open_modal` or
+`switch_tab` become in-document links. *Warnings* cover a missing stored picture (a placeholder box is drawn, not an
+error), a chart that fell back to a picture, a note that Word has no rounded corners or shadows (squared, with a
+heavier bottom/right edge), and any problem the renderer's own structure check found. With `notes=true` the same list
+is appended to the file as a final **Export notes** section (a further Word section; the section count is then the
+number of screens plus one).
+
+**Charts.** `native` (default) builds an editable Word chart per chart component: the chart XML is written with
+python-pptx's chart writer and styled from the theme (series colours from primary, accent, info, success, warning,
+danger), the embedded workbook with XlsxWriter, both attached to the package as `/word/charts/chartN.xml` and
+`/word/embeddings/Microsoft_Excel_SheetN.xlsx` and drawn with an inline drawing carrying alt text. `pictures` draws each
+chart with Pillow (deterministic, 2x scale) and adds the data in a table beneath. If a native chart cannot be built the
+renderer uses a picture for that chart and adds a warning; the file is still returned.
+
+**Errors.** `422 invalid_spec` (with `details: [{ path, message }]`) and `413 spec_too_large`, as for create; `422
+invalid_option` for `charts` other than `native` or `pictures` on the GET routes (the POST routes refuse it with `422
+validation_error`); `422 invalid_format` for a `format` other than `html` or `docx`; `404` for an unknown document or
+design system.
+
+### AI layout draft and revision (ADR 0017, section 5, slice 2c)
+
+Both routes go through the shared AI provider layer (Off, Connected service or Copy and paste), return a *draft for
+review* and **store nothing**; the owner's Keep or Discard in the editor is the only thing that saves. The prompt is small
+by design (about 2,000 tokens of fixed rules, registry, structure rules, one example and theme summary, plus the owner's text; the whole draft prompt
+is at most 3,500 estimated tokens at 4 characters per token, because the owner's current service, Groq's free tier,
+allows 8,000 tokens a minute for request and reply together). Reply limit 3,500 tokens.
+
+| Method | Path | Body | Returns |
+| --- | --- | --- | --- |
+| `GET` | `/api/design-ai/status` | | `{ available, mode: off\|connected\|manual, reason, service_label, locality: none\|loopback\|remote\|manual }`; name the service **before** anything is sent |
+| `POST` | `/api/design-documents/draft` | `{ instructions (1-4000 chars), design_system_id?, viewport?: desktop\|tablet\|phone, include_full_markdown?: false, manual_response? }` | the result below, or `{ needs_manual: true, prompt, label, service_label, locality }` |
+| `POST` | `/api/design-documents/revise` | `{ spec, feedback?: [{ node_id?, screen?, text (1-500) }] (up to 100), pins?: <the exported pins object, or its list>, instructions? (up to 4000), design_system_id?, manual_response? }` | the result below plus `changes`, or `{ needs_manual, ... }` |
+
+`pins` accepts the whole export of the prototype's feedback pins (`{ version, document_title, created_at, pins: [{ n,
+screen, node_id, node_type, text, viewport, theme, state_hash }] }`; only `n`, `screen`, `node_id`, `node_type` and `text` are
+read, pins with no text are ignored) or just its `pins` list. Typed `feedback` and pins together are at most 100 items.
+At least one item with text, or `instructions`, is required.
+
+**Result** (`200`):
+
+```json
+{ "spec": { "...": "a valid, normalised page spec" },
+  "assumptions": [ { "node_id": "intro", "note": "The wording is invented." } ],
+  "warnings": [ "The AI listed no assumptions. Check all copy ... yourself: nothing here is confirmed." ],
+  "label": "AI draft — awaiting review",
+  "service_label": "llama-3.3-70b-versatile at api.groq.com (Groq (free tier available))",
+  "locality": "remote",
+  "repaired": false, "attempts": 1 }
+```
+
+`repaired` and `attempts` say whether the checker refused the first reply and the one automatic correction round ran
+(`repaired: true`, `attempts: 2`, and the warning "The first reply had N problems; the AI corrected them.").
+
+`revise` adds `changes: { added, removed, changed, descriptions: [text] (the first 20), truncated }`, computed by
+comparing component ids, types, properties, actions and positions of the current and the revised spec (screens added,
+removed or renamed count too). `assumptions` are the model's own list of what it had to invent (copy, data, behaviour),
+kept only where well formed and naming a component of the returned spec; the editor shows them as "assumed". `locality`
+is `loopback` (a service on this computer), `remote`, or `manual` (Copy and paste). This feature sends text only, so
+there is no confirmation flag beyond the existing AI behaviour; the interface names the service first.
+
+**Validation is strict and final.** The reply is parsed for the first JSON object that has `spec` (or is itself a spec),
+tolerating a code fence, `<think>` text and prose around it, then checked with the same validator as any spec, plus one
+rule only for AI replies: it may not contain `image_id` (the owner adds uploaded pictures). Anything else is refused:
+`422 ai_invalid_spec` with `details: [{ path, message }]` (path `$` when there was no usable JSON, for example a reply cut
+off by the reply limit). The server never edits the spec itself and stores nothing. **One repair round (connected mode
+only):** when the first reply is JSON that fails validation, the model is asked once more with the checker's problems
+(at most 25, path and message) and its previous JSON, and the second reply is validated strictly again. If that fails, the
+`422` describes the **second** reply and its message ends "(after 2 attempts)"; `details` stays the list of
+`{ path, message }`. The repair is skipped (the first `422` stands) when its prompt would exceed 5,500 estimated tokens,
+when the reply was not JSON, in Copy and paste mode, or when the second request itself fails. The system prompt also
+carries generated STRUCTURE RULES (leaf components, which components take children and actions, a root on every screen,
+`screen` or `href` in list items, never both) and one small example spec that a test proves valid.
+**Unparseable replies** (for example one stray bracket in a long JSON reply, seen live from `openai/gpt-oss-120b`) also
+get the one repair round, with the exact JSON error position; a reply the service says stopped at the reply limit
+(`finish_reason: length`) is reported as "cut off at the reply limit" and is not repaired. If the repair request itself
+fails (for example the per-minute token limit), the first refusal stands and its message says why. For models whose id
+starts `openai/gpt-oss` the request carries `reasoning_effort: "low"` so hidden reasoning does not use the reply allowance
+(`complete()` gained optional `reasoning_effort`, `meta` and `json_mode` arguments; existing callers are unchanged). Draft, revise and repair calls use **JSON mode** (`response_format: json_object`) on connected services; if the service answers 400 saying that is unsupported the call is repeated once without it, and manual mode never sends it. The structure rules also ask for the simplest page that satisfies the instruction (shallow nesting).
+**Reply limits:** a provider refusal "Request too large ... tokens per minute (TPM or OTPM): Limit N, Requested M" is
+retried once with the reply limit lowered by the excess plus 50 tokens; if that leaves under 550 tokens the response is
+`503 ai_unavailable` saying the chosen model's free-tier limit (N tokens per minute) is too small for page layouts.
+
+**Manual mode** is the same as every AI feature: the first call returns `{ needs_manual: true, prompt }`; the owner runs
+the prompt in any chat tool and calls the same route again with the answer in `manual_response`. **Other errors:**
+`503 ai_unavailable` (AI off, no address or model, connection or service error; the message never contains the owner's
+text), `413 ai_prompt_too_large` for a `revise` whose current page and feedback exceed 6,000 estimated tokens (connected
+service only; Copy and paste has no such limit), `422 invalid_spec` when the current spec sent to `revise` is invalid,
+`404` for an unknown design system, `422 validation_error` for input limits. The audit row (`GET /api/ai/usage`) records
+the feature (`design_draft` or `design_revise`), provider, model, sizes and duration, never any text.
 
 ## Image to prompt (ADR 0016)
 

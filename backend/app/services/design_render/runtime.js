@@ -112,6 +112,7 @@
     var view = $('.dgs-screen[data-screen-view="' + id + '"]');
     if (focus && view) { view.focus({ preventScroll: true }); window.scrollTo(0, 0); }
     if (view) { runLoadActions(view); }
+    fbSchedule();
   }
   function go(id) {
     try { window.location.hash = '#' + id; } catch (e) { /* ignore */ }
@@ -425,6 +426,7 @@
       var k = c.getAttribute('data-control');
       if (c.type === 'checkbox') { c.checked = !!ctrl[k]; } else if (ctrl[k] !== undefined) { c.value = ctrl[k]; }
     });
+    fbSchedule();
   }
   function shareHash() {
     var parts = [];
@@ -469,6 +471,306 @@
     applyCtrl();
     applyShowIf();
     if (params.modal) { openModal(params.modal); }
+  }
+
+  /* ---------- feedback pins: kept in memory and sessionStorage only, never sent anywhere ---------- */
+  var FB_MAX = 100, FB_TEXT = 500;
+  var FB_UI = '.dgs-fb, .dgs-fb-editor, .dgs-pin, .dgs-fb-dl, .dgs-controls, .dgs-showctl';
+  var FB_SKIP = ['stack', 'row', 'columns', 'grid', 'divider', 'spacer'];
+  var NODE_ID = /^[a-z0-9_-]{1,40}$/;
+  var fb = { on: false, pins: [], key: '', layer: null, panel: null, list: null, live: null, note: null, area: null, count: null, editor: null, hover: null, queued: false, toggle: null };
+
+  function clamp01(x) { return typeof x === 'number' && x >= 0 && x <= 1 ? x : 0.5; }
+  function fbSay(msg) {
+    if (fb.live) { fb.live.textContent = ''; fb.live.textContent = msg; }
+    if (fb.note) { fb.note.textContent = msg; }
+  }
+  function fbNode(id) { return NODE_ID.test(id) ? $('[data-node="' + id + '"]') : null; }
+  function themeNow() {
+    if (ctrl.theme === 'light' || ctrl.theme === 'dark') { return ctrl.theme; }
+    try { if (root.getAttribute('data-has-dark') === 'true' && window.matchMedia('(prefers-color-scheme: dark)').matches) { return 'dark'; } } catch (e) { /* ignore */ }
+    return 'light';
+  }
+  function fbClean(p) {
+    if (!p || typeof p.text !== 'string' || typeof p.node_id !== 'string' || !NODE_ID.test(p.node_id) || typeof p.screen !== 'string') { return null; }
+    var vp = p.viewport || {};
+    return {
+      screen: p.screen.slice(0, 40), node_id: p.node_id, node_type: typeof p.node_type === 'string' ? p.node_type.slice(0, 30) : 'component',
+      text: p.text.slice(0, FB_TEXT), fx: clamp01(p.fx), fy: clamp01(p.fy),
+      viewport: { w: typeof vp.w === 'number' ? vp.w : 0, h: typeof vp.h === 'number' ? vp.h : 0 },
+      theme: p.theme === 'dark' ? 'dark' : 'light', state_hash: typeof p.state_hash === 'string' ? p.state_hash.slice(0, 2000) : ''
+    };
+  }
+  function fbLoad() {
+    try {
+      var raw = window.sessionStorage.getItem(fb.key);
+      var list = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(list)) { return []; }
+      return list.slice(0, FB_MAX).map(fbClean).filter(function (p) { return p && p.text; });
+    } catch (e) { return []; }
+  }
+  function fbSave() {
+    try { window.sessionStorage.setItem(fb.key, JSON.stringify(fb.pins)); } catch (e) { /* unavailable (file or sandbox): pins stay in memory */ }
+  }
+  function fbJson() {
+    var pins = fb.pins.map(function (p, i) {
+      return { n: i + 1, screen: p.screen, node_id: p.node_id, node_type: p.node_type, text: p.text, viewport: { w: p.viewport.w, h: p.viewport.h }, theme: p.theme, state_hash: p.state_hash };
+    });
+    return JSON.stringify({ version: 1, document_title: doc.title, created_at: new Date().toISOString(), pins: pins }, null, 2);
+  }
+
+  /* markers and list */
+  function fbPlace() {
+    fb.queued = false;
+    if (!fb.layer) { return; }
+    var sx = window.pageXOffset, sy = window.pageYOffset;
+    $$('.dgs-pin', fb.layer).forEach(function (b) {
+      var p = fb.pins[parseInt(b.getAttribute('data-pin'), 10)];
+      var n = p && fbNode(p.node_id);
+      var show = fb.on && !!n && n.getClientRects().length > 0;
+      b.hidden = !show;
+      if (!show) { return; }
+      var r = n.getBoundingClientRect();
+      b.style.left = Math.round(r.left + sx + p.fx * r.width) + 'px';
+      b.style.top = Math.round(r.top + sy + p.fy * r.height) + 'px';
+    });
+  }
+  function fbSchedule() {
+    if (fb.queued || !fb.layer) { return; }
+    fb.queued = true;
+    window.requestAnimationFrame(fbPlace);
+  }
+  function fbRender() {
+    while (fb.layer.firstChild) { fb.layer.removeChild(fb.layer.firstChild); }
+    while (fb.list.firstChild) { fb.list.removeChild(fb.list.firstChild); }
+    fb.count.textContent = String(fb.pins.length);
+    fb.pins.forEach(function (p, i) {
+      var b = el('button', 'dgs-pin', String(i + 1));
+      b.type = 'button';
+      b.setAttribute('data-pin', String(i));
+      b.setAttribute('aria-label', 'Pin ' + (i + 1) + ': ' + p.text + '. Press to edit.');
+      fb.layer.appendChild(b);
+      var li = el('li');
+      li.appendChild(el('span', 'dgs-fb-text', (i + 1) + '. ' + p.node_type + ' (' + p.screen + '): ' + p.text));
+      var acts = el('span', 'dgs-fb-actions');
+      var ed = el('button', '', 'Edit'); ed.type = 'button'; ed.setAttribute('data-fb-edit', String(i)); ed.setAttribute('aria-label', 'Edit pin ' + (i + 1));
+      var del = el('button', '', 'Delete'); del.type = 'button'; del.setAttribute('data-fb-del', String(i)); del.setAttribute('aria-label', 'Delete pin ' + (i + 1));
+      acts.appendChild(ed); acts.appendChild(del); li.appendChild(acts);
+      fb.list.appendChild(li);
+    });
+    fbPlace();
+  }
+  function fbRefocus(o) {
+    var t = null;
+    if (o && o.kind === 'pin') { t = $('.dgs-pin[data-pin="' + o.i + '"]', fb.layer); if (t && t.hidden) { t = null; } }
+    else if (o && o.kind === 'edit') { t = $('[data-fb-edit="' + o.i + '"]', fb.panel); }
+    else if (o && o.el && doc.contains(o.el)) { t = o.el; }
+    if (!t) { t = fb.panel; }
+    if (t && t.focus) { t.focus(); }
+  }
+
+  /* the comment editor */
+  function fbCloseEditor() {
+    if (fb.editor && fb.editor.parentNode) { fb.editor.parentNode.removeChild(fb.editor); }
+    fb.editor = null;
+  }
+  function fbEdit(pin, index, cx, cy, opener) {
+    fbCloseEditor();
+    var box = el('div', 'dgs-fb-editor');
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-label', index < 0 ? 'Add a pin' : 'Edit pin ' + (index + 1));
+    var label = el('label', '', (index < 0 ? 'Comment on ' : 'Comment for pin ' + (index + 1) + ' on ') + pin.node_type + ' “' + pin.node_id + '”');
+    label.htmlFor = 'dgs-fb-text';
+    var ta = el('textarea');
+    ta.id = 'dgs-fb-text'; ta.rows = 4; ta.maxLength = FB_TEXT; ta.value = pin.text;
+    var count = el('div', 'dgs-hint', ta.value.length + ' / ' + FB_TEXT);
+    ta.addEventListener('input', function () { count.textContent = ta.value.length + ' / ' + FB_TEXT; });
+    var row = el('div', 'dgs-fb-actions');
+    var save = el('button', '', 'Save pin'), cancel = el('button', '', 'Cancel');
+    save.type = 'button'; cancel.type = 'button';
+    row.appendChild(save); row.appendChild(cancel);
+    var del = null;
+    if (index >= 0) { del = el('button', '', 'Delete pin'); del.type = 'button'; row.appendChild(del); }
+    [label, ta, count, row].forEach(function (c) { box.appendChild(c); });
+    doc.body.appendChild(box);
+    fb.editor = box;
+    box.style.left = Math.max(8, Math.min(cx + 12, window.innerWidth - box.offsetWidth - 8)) + 'px';
+    box.style.top = Math.max(8, Math.min(cy + 12, window.innerHeight - box.offsetHeight - 8)) + 'px';
+    function done() { fbCloseEditor(); }
+    save.addEventListener('click', function () {
+      var text = ta.value.trim().slice(0, FB_TEXT);
+      if (!text) { fbSay('Write a comment before saving the pin.'); ta.focus(); return; }
+      pin.text = text;
+      if (index < 0) { fb.pins.push(pin); } else { fb.pins[index] = pin; }
+      fbSave(); done(); fbRender();
+      var at = index < 0 ? fb.pins.length - 1 : index;
+      fbSay('Pin ' + (at + 1) + (index < 0 ? ' added.' : ' updated.'));
+      fbRefocus(index < 0 ? { kind: 'pin', i: at } : opener);
+    });
+    cancel.addEventListener('click', function () { done(); fbRefocus(opener); });
+    if (del) { del.addEventListener('click', function () { done(); fbDelete(index); }); }
+    box.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); fbRefocus(opener); return; }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save.click(); return; }
+      if (e.key === 'Tab') {
+        e.stopPropagation();
+        var items = $$('textarea,button', box);
+        var first = items[0], last = items[items.length - 1];
+        if (e.shiftKey && doc.activeElement === first) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    });
+    ta.focus();
+  }
+  function fbDelete(i) {
+    fb.pins.splice(i, 1);
+    fbSave(); fbRender();
+    fbSay('Pin deleted. ' + fb.pins.length + (fb.pins.length === 1 ? ' pin' : ' pins') + ' left; the rest were renumbered.');
+    fbRefocus(null);
+  }
+  function fbNew(n, cx, cy) {
+    if (fb.pins.length >= FB_MAX) { fbSay('At most ' + FB_MAX + ' pins. Delete one first.'); return; }
+    var r = n.getBoundingClientRect();
+    var holder = n.closest('.dgs-screen[data-screen-view], .dgs-modal-wrap[data-screen]');
+    var pin = {
+      screen: holder ? (holder.getAttribute('data-screen-view') || holder.getAttribute('data-screen')) : currentScreen,
+      node_id: n.getAttribute('data-node'), node_type: n.getAttribute('data-node-type') || 'component', text: '',
+      fx: r.width ? Math.min(1, Math.max(0, (cx - r.left) / r.width)) : 0.5,
+      fy: r.height ? Math.min(1, Math.max(0, (cy - r.top) / r.height)) : 0.5,
+      viewport: { w: window.innerWidth, h: window.innerHeight }, theme: themeNow(), state_hash: shareHash()
+    };
+    fbEdit(pin, -1, cx, cy, { kind: 'el', el: doc.activeElement });
+  }
+
+  /* export */
+  function fbCopy() {
+    if (!fb.pins.length) { fbSay('There are no pins to copy yet.'); return; }
+    var json = fbJson();
+    function fallback() {
+      fb.area.hidden = false; fb.area.value = json; fb.area.focus(); fb.area.select();
+      var ok = false;
+      try { ok = doc.execCommand('copy'); } catch (e) { ok = false; }
+      fbSay(ok ? 'Feedback copied.' : 'Copying is not available here. The feedback is shown below; select it and copy it.');
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(json).then(function () { fb.area.hidden = true; fbSay('Feedback copied to the clipboard.'); }, fallback);
+        return;
+      }
+    } catch (e) { /* fall through */ }
+    fallback();
+  }
+  function fbDownload() {
+    if (!fb.pins.length) { fbSay('There are no pins to download yet.'); return; }
+    try {
+      var url = window.URL.createObjectURL(new window.Blob([fbJson()], { type: 'application/json' }));
+      var a = el('a', 'dgs-fb-dl');
+      a.href = url; a.download = 'feedback.json'; a.hidden = true;
+      doc.body.appendChild(a); a.click(); doc.body.removeChild(a);
+      window.setTimeout(function () { window.URL.revokeObjectURL(url); }, 1500);
+      fbSay('Download started: feedback.json. If nothing downloads (a preview can block it), use Copy feedback.');
+    } catch (e) { fbSay('Download is not available here. Use Copy feedback.'); }
+  }
+
+  /* mode on/off */
+  function fbTabStops(on) {
+    if (!on) {
+      $$('[data-fb-tab]').forEach(function (e) { e.removeAttribute('tabindex'); e.removeAttribute('data-fb-tab'); });
+      return;
+    }
+    $$('[data-node]').forEach(function (n) {
+      if (n.hasAttribute('tabindex') || FB_SKIP.indexOf(n.getAttribute('data-node-type')) >= 0 || n.matches(FOCUSABLE) || $(FOCUSABLE, n) || n.hasAttribute('data-modal')) { return; }
+      n.setAttribute('tabindex', '0'); n.setAttribute('data-fb-tab', '');
+    });
+  }
+  function fbHover(n) {
+    if (fb.hover === n) { return; }
+    if (fb.hover) { fb.hover.classList.remove('dgs-fb-hover'); }
+    fb.hover = n;
+    if (n) { n.classList.add('dgs-fb-hover'); }
+  }
+  function fbMode(on) {
+    fb.on = on;
+    root.setAttribute('data-feedback', on ? 'true' : 'false');
+    fb.toggle.setAttribute('aria-pressed', on ? 'true' : 'false');
+    fb.panel.hidden = !on; fb.layer.hidden = !on;
+    fbTabStops(on);
+    if (!on) { fbCloseEditor(); fbHover(null); }
+    fbPlace();
+    fbSay(on ? 'Feedback mode on. Click a component, or focus it and press Enter, to pin a comment.' : 'Feedback mode off. The prototype works normally again.');
+  }
+  function fbInit() {
+    var toggle = $('[data-feedback-toggle]');
+    if (!toggle) { return; }
+    fb.toggle = toggle;
+    fb.key = 'dgs-feedback:' + doc.title;
+    fb.layer = el('div', 'dgs-pins'); fb.layer.hidden = true;
+    fb.live = el('div', 'dgs-sr'); fb.live.setAttribute('role', 'status'); fb.live.setAttribute('aria-live', 'polite');
+    var p = el('section', 'dgs-fb');
+    p.hidden = true; p.tabIndex = -1; p.setAttribute('aria-label', 'Feedback pins');
+    var h = el('h2', '', 'Feedback pins (');
+    fb.count = el('span', '', '0'); h.appendChild(fb.count); h.appendChild(doc.createTextNode(')'));
+    fb.list = el('ol');
+    var acts = el('div', 'dgs-fb-actions');
+    var copy = el('button', '', 'Copy feedback'), dl = el('button', '', 'Download feedback');
+    copy.type = 'button'; dl.type = 'button';
+    copy.setAttribute('data-fb-copy', ''); dl.setAttribute('data-fb-download', '');
+    acts.appendChild(copy); acts.appendChild(dl);
+    fb.area = el('textarea'); fb.area.readOnly = true; fb.area.rows = 8; fb.area.hidden = true; fb.area.setAttribute('aria-label', 'Feedback as JSON');
+    fb.note = el('p');
+    [h, el('p', '', 'Feedback mode is on: clicks add pins instead of running actions. Switch Feedback off to use the prototype. Pins stay in this browser tab and are never sent anywhere.'), fb.list, acts, fb.area, fb.note].forEach(function (c) { p.appendChild(c); });
+    fb.panel = p;
+    doc.body.appendChild(fb.layer); doc.body.appendChild(p); doc.body.appendChild(fb.live);
+    fb.pins = fbLoad();
+    fbRender();
+    toggle.addEventListener('click', function () { fbMode(!fb.on); });
+    copy.addEventListener('click', fbCopy);
+    dl.addEventListener('click', fbDownload);
+    p.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-fb-edit],[data-fb-del]') : null;
+      if (!b) { return; }
+      if (b.hasAttribute('data-fb-edit')) {
+        var i = parseInt(b.getAttribute('data-fb-edit'), 10), r = b.getBoundingClientRect();
+        fbEdit(JSON.parse(JSON.stringify(fb.pins[i])), i, r.left - 280, r.top, { kind: 'edit', i: i });
+      } else { fbDelete(parseInt(b.getAttribute('data-fb-del'), 10)); }
+    });
+    p.addEventListener('keydown', function (e) { if (e.key === 'Tab' || e.key === 'Escape') { e.stopPropagation(); } });
+    fb.layer.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('.dgs-pin') : null;
+      if (!b) { return; }
+      var i = parseInt(b.getAttribute('data-pin'), 10), r = b.getBoundingClientRect();
+      fbEdit(JSON.parse(JSON.stringify(fb.pins[i])), i, r.left, r.top, { kind: 'pin', i: i });
+    });
+    /* While Feedback is on, a click or Enter on a component pins a comment instead of running its action. */
+    doc.addEventListener('click', function (e) {
+      if (!fb.on) { return; }
+      var t = e.target;
+      if (!t || !t.closest || t.closest(FB_UI)) { return; }
+      e.preventDefault(); e.stopPropagation();
+      if (fb.editor) { var ta = $('textarea', fb.editor); if (ta) { ta.focus(); } return; }
+      var n = t.closest('[data-node]');
+      if (!n) { fbSay('Click a component to pin a comment on it.'); return; }
+      var r = n.getBoundingClientRect(), key = e.detail === 0 && e.clientX === 0 && e.clientY === 0;
+      fbNew(n, key ? r.left + r.width / 2 : e.clientX, key ? r.top + Math.min(r.height / 2, 40) : e.clientY);
+    }, true);
+    doc.addEventListener('keydown', function (e) {
+      if (!fb.on || fb.editor || e.key !== 'Enter' || e.ctrlKey || e.metaKey || e.altKey) { return; }
+      var t = e.target;
+      if (!t || !t.closest || t.closest(FB_UI)) { return; }
+      var n = t.closest('[data-node]');
+      if (!n) { return; }
+      e.preventDefault(); e.stopPropagation();
+      var r = (t.getBoundingClientRect ? t : n).getBoundingClientRect();
+      fbNew(n, r.left + r.width / 2, r.top + Math.min(r.height / 2, 40));
+    }, true);
+    doc.addEventListener('mouseover', function (e) {
+      if (!fb.on) { return; }
+      var t = e.target;
+      fbHover(t && t.closest && !t.closest(FB_UI) ? t.closest('[data-node]') : null);
+    });
+    window.addEventListener('resize', fbSchedule);
+    doc.addEventListener('click', fbSchedule);
+    doc.addEventListener('change', fbSchedule);
   }
 
   /* ---------- events ---------- */
@@ -593,6 +895,7 @@
     $$('[data-table]').forEach(renderTable);
     $$('[data-form]').forEach(syncSubmit);
     applyHashState(h.params);
+    fbInit();
   }
   init();
 }());

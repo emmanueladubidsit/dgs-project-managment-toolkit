@@ -82,7 +82,7 @@ export function useAICall() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const call = useCallback(async <T,>(path: string, body: Record<string, unknown>): Promise<T | null> => {
+  const call = useCallback(async <T,>(path: string, body: Record<string, unknown>, opts: { onError?: (e: unknown) => void } = {}): Promise<T | null> => {
     if (busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
@@ -97,6 +97,7 @@ export function useAICall() {
       qc.invalidateQueries();
       return res as T;
     } catch (e) {
+      if (opts.onError) { opts.onError(e); return null; } // the caller shows the problem itself
       const msg = e instanceof ApiError && e.code === "ai_unavailable"
         ? `${e.message}` : errorMessage(e);
       toast.error(msg);

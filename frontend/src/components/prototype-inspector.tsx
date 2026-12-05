@@ -41,7 +41,7 @@ export function PropsForm({ node, ctx, issues, onChange }: {
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">{comp.description}</p>
       {comp.props.map((def) => (
-        <PropField key={def.name} def={def} ctx={ctx} issues={issues} path={`props.${def.name}`} value={props[def.name]}
+        <PropField key={`${node.id}:${def.name}`} def={def} ctx={ctx} issues={issues} path={`props.${def.name}`} value={props[def.name]}
           siblings={props} onChange={(v) => set(def.name, v)} />
       ))}
     </div>
@@ -137,7 +137,9 @@ export function ActionsEditor({ node, comp, ctx, issues, onChange }: {
 const SETTING_LABEL: Record<string, string> = {
   viewport: "Preview width preset", wireframe_default: "Start in wireframe mode (greyscale)",
   show_controls: "Show the prototype controls bar", web_fonts: "Load web fonts (Google Fonts)",
+  page_size: "Word page size", orientation: "Word page orientation", margins: "Word page margins",
 };
+const WORD_SETTINGS = ["page_size", "orientation", "margins"];
 export function SettingsPanel({ spec, idx, issues, onChange }: {
   spec: Spec; idx: RegistryIndex; issues: ParsedIssue[]; onChange: (s: Spec) => void;
 }) {
@@ -153,6 +155,11 @@ export function SettingsPanel({ spec, idx, issues, onChange }: {
         <Input id={`${id}-title`} value={spec.title} autoComplete="off" aria-invalid={titleIssues.length > 0 || undefined} onChange={(e) => onChange({ ...spec, title: e.target.value })} />
         <ErrorText issues={titleIssues} />
       </div>
+      {idx.registry.settings.some((s) => WORD_SETTINGS.includes(s.name)) && (
+        <p className="rounded-md border bg-muted/40 p-2 text-xs" role="note">
+          Page size, orientation and margins apply to the Word download only. They do not change the preview or the HTML file.
+        </p>
+      )}
       {idx.registry.settings.map((s) => {
         const issuesHere = issues.filter((i) => i.screenIndex === null && i.rest === `settings.${s.name}`);
         const value = s.name in settings ? settings[s.name] : s.default;

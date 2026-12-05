@@ -372,6 +372,44 @@ defaults.
 Colours in a document are always roles from the design system (primary, danger and so on), never typed values,
 so changing the design system restyles every document.
 
+### Pictures, Word, AI drafts and feedback pins in prototypes
+
+These are all in the Prototype builder. Nothing is saved until you choose **Keep** (or **Save changes** on a kept prototype).
+
+- **Pictures.** Select an **Image** component, then under Properties choose **Choose a picture** (or drop a file onto the
+  box). PNG, JPEG, WebP, GIF (first frame) or BMP, up to 10 MB. The app checks it, removes hidden metadata, shrinks it to at
+  most 1,600 pixels and stores its own copy (at most 2 MB); you then see a thumbnail, its size and its file size. Fill in
+  **Alt text** (what the picture shows) or switch on **Decorative**; the editor reminds you if both are empty. **Replace**
+  uploads another picture. **Remove** only takes the picture off this component; a separate **Delete the picture file**
+  appears afterwards, and it refuses (with an explanation) while the saved prototype still uses the picture. A prototype can
+  use up to 20 pictures and 8 MB in total; errors are shown on the component or at the top. Pictures stay in your local
+  database. A picture from a prototype you discarded stays for 24 hours; **Tidy unused pictures** (at the bottom of the
+  start page) removes those older than 24 hours now and tells you how many and how much space it freed.
+- **Page setup for Word.** Under **Document**: Word page size (A4 or Letter), orientation and margins. They apply to the Word
+  download only, not to the preview or the HTML file.
+- **Word download.** Under the preview, choose **Editable charts** (real Word charts you can edit; the default) or
+  **Pictures**, tick **Include export notes** if you want a final notes section, then **Download Word**. A kept prototype
+  without unsaved edits is made from the saved copy; otherwise from what is in the editor (nothing is stored). Afterwards the
+  app says how many things appear in a fixed form in Word (hover, tabs, sorting, form checks and similar) and **See what
+  changes in Word** lists each one by component, plus any warnings. Opening the file in Microsoft Word has not been checked
+  by the app, so look it over before sharing it.
+- **Draft layout with AI.** On the start page, or in the editor under **Details > AI**, describe what you want (up to 4,000
+  characters), choose a design system and screen size, and decide whether the full design-system text is included (off by
+  default: only a summary is sent). The dialog names the AI service before anything is sent, and says plainly when it is not
+  on this computer, so the text leaves it. In Copy and paste mode you are shown a prompt to copy into a chat tool and a box
+  to paste its reply into. The result opens in the editor marked **AI draft — awaiting review**, with what the AI says it
+  assumed (those components carry an "assumed" marker) and any warnings; it is not saved until you choose Keep. In the editor
+  the draft is first shown as a proposal you can use or discard, and **Undo draft** restores your previous layout once. If
+  the AI's layout is invalid, the first ten problems are listed with **Try again**; a busy service says to wait a minute.
+- **Revise with AI.** Under **Details > AI**, write notes and/or import feedback pins, then **Revise with AI**. You get a
+  summary (added, removed, changed, and the first changes), then **Use this revision** or **Discard**. **Undo revision**
+  restores the previous layout once. Nothing is saved until you Keep or Save changes.
+- **Feedback pins.** In the preview open **Prototype controls > Feedback**, click an element (or tab to it and press Enter)
+  and write a comment of up to 500 characters; a numbered marker appears. Edit or delete pins, then **Copy feedback**. While
+  Feedback is on, clicks add pins instead of using the prototype. Pins stay in that browser tab only, so copy them before you
+  leave. Paste what you copied into **Import feedback pins** under Details > AI; invalid text is refused and each pin can be
+  removed before you send.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

@@ -62,6 +62,7 @@ def test_a_minimal_spec_is_valid_and_settings_are_normalised():
     n = normalise(s)
     assert n["settings"] == {
         "viewport": "desktop", "wireframe_default": False, "show_controls": True, "web_fonts": False,
+        "page_size": "A4", "orientation": "portrait", "margins": "normal",
     }  # fmt: skip
     assert "settings" not in s  # the input is not mutated
 
@@ -307,7 +308,7 @@ def test_inline_links_in_text_are_checked_too():
     assert kinds == ["bold", "plain", "italic", "plain", "link", "plain"]
 
 
-def test_images_are_labelled_placeholders_with_required_alt():
+def test_images_without_a_chosen_picture_are_placeholders_with_required_alt():
     assert validate_spec(spec(node("a", "image", {"alt": "A chart"}))) == []
     assert "screens[0].root.children[0].props.alt" in paths(spec(node("a", "image", {})))
     assert "screens[0].root.children[0].props.alt" in paths(spec(node("a", "image", {"alt": ""})))
@@ -728,9 +729,12 @@ def test_render_endpoint_headers_and_formats(client):
     assert r.headers["content-disposition"] == 'attachment; filename="my-page-v1.html"'
     assert r.headers["x-content-type-options"] == "nosniff"
     assert client.get(f"{DOCS}/{doc['id']}/render").status_code == 200  # html is the default
-    d = client.get(f"{DOCS}/{doc['id']}/render?format=docx")
-    assert d.status_code == 422 and d.json()["error"]["code"] == "docx_not_available"
-    assert "slice 2c" in d.json()["error"]["message"]
+    d = client.get(f"{DOCS}/{doc['id']}/render?format=docx")  # Word output arrived in slice 2c
+    assert d.status_code == 200
+    assert d.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    assert d.content[:2] == b"PK"
     assert client.get(f"{DOCS}/{doc['id']}/render?format=pdf").status_code == 422
     assert (
         client.get("/api/design-documents/00000000-0000-0000-0000-000000000000/render").status_code
@@ -789,3 +793,67 @@ def test_migration_0012_up_and_down():
     }  # fmt: skip
     assert fk == "SET NULL"
     command.check(cfg)
+
+
+# ---------------------------------------------------------------- slice 2c: images and page setup
+UUID_A = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+
+def img(extra=None, id_="a"):
+    return node(id_, "image", {"alt": "A chart", **(extra or {})})
+
+
+def test_image_component_props_and_the_image_ref_kind():
+    ok = {"image_id": UUID_A, "fit": "contain", "width": "wide", "caption": "Fig 1",
+          "decorative": False}  # fmt: skip
+    assert validate_spec(spec(img(ok))) == []
+    base = "screens[0].root.children[0].props."
+    assert base + "image_id" in paths(spec(img({"image_id": "not-a-uuid"})))
+    assert base + "image_id" in paths(spec(img({"image_id": UUID_A.upper()})))  # canonical only
+    assert base + "image_id" in paths(spec(img({"image_id": 5})))
+    assert base + "fit" in paths(spec(img({"fit": "stretch"})))
+    assert base + "width" in paths(spec(img({"width": "huge"})))
+    assert base + "decorative" in paths(spec(img({"decorative": "yes"})))
+    assert base + "src" in paths(spec(img({"src": "data:image/png;base64,AA"})))
+
+
+def test_alt_text_is_required_unless_the_image_is_decorative():
+    base = "screens[0].root.children[0].props.alt"
+    assert base in paths(spec(node("a", "image", {"image_id": UUID_A})))
+    assert base in paths(spec(node("a", "image", {"image_id": UUID_A, "alt": "  "})))
+    assert base in paths(spec(node("a", "image", {"decorative": False})))
+    assert validate_spec(spec(node("a", "image", {"image_id": UUID_A, "decorative": True}))) == []
+    assert validate_spec(spec(node("a", "image", {}))) != []
+
+
+def test_image_ids_are_not_resolved_by_the_pure_validator():
+    assert validate_spec(spec(img({"image_id": "11111111-1111-1111-1111-111111111111"}))) == []
+
+
+def test_word_page_setup_settings():
+    n = normalise(spec(node("a"), settings={"page_size": "Letter", "orientation": "landscape"}))
+    assert n["settings"]["page_size"] == "Letter" and n["settings"]["margins"] == "normal"
+    for key, good in (("page_size", "A4"), ("orientation", "portrait"), ("margins", "wide")):
+        assert validate_spec(spec(node("a"), settings={key: good})) == []
+    for key, bad in (("page_size", "A3"), ("orientation", "square"), ("margins", "huge"),
+                     ("page_size", 4), ("margins", None)):  # fmt: skip
+        assert f"settings.{key}" in paths(spec(node("a"), settings={key: bad}))
+
+
+def test_schema_lists_the_new_settings_kind_and_image_props():
+    from app.services.design_document import components_schema
+
+    schema = components_schema()
+    assert "image-ref" in schema["kinds"]
+    settings = {s["name"]: s for s in schema["settings"]}
+    assert settings["page_size"]["options"] == ["A4", "Letter"]
+    assert settings["orientation"]["options"] == ["portrait", "landscape"]
+    assert settings["margins"]["options"] == ["narrow", "normal", "wide"]
+    assert settings["margins"]["default"] == "normal"
+    image = next(c for c in schema["components"] if c["type"] == "image")
+    props = {p["name"]: p for p in image["props"]}
+    assert props["image_id"]["kind"] == "image-ref" and props["image_id"]["required"] is False
+    assert props["alt"]["required"] is False and "decorative" in props["alt"]["help"].lower()
+    assert props["fit"]["options"] == ["cover", "contain"] and props["fit"]["default"] == "cover"
+    assert props["width"]["kind"] == "enum" and props["decorative"]["kind"] == "bool"
+    assert schema["image_id_pattern"]

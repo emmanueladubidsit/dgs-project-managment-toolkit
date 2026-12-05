@@ -33,6 +33,7 @@ def components_schema() -> dict:
         },
         "id_pattern": R.ID_PATTERN,
         "state_key_pattern": R.STATE_KEY_PATTERN,
+        "image_id_pattern": R.IMAGE_ID_PATTERN,
         "kinds": list(R.KINDS),
         "settings": [
             {
@@ -44,6 +45,14 @@ def components_schema() -> dict:
             {"name": "wireframe_default", "kind": "bool", "default": False},
             {"name": "show_controls", "kind": "bool", "default": True},
             {"name": "web_fonts", "kind": "bool", "default": False},
+            {"name": "page_size", "kind": "enum", "options": list(R.PAGE_SIZES), "default": "A4"},
+            {
+                "name": "orientation",
+                "kind": "enum",
+                "options": list(R.ORIENTATIONS),
+                "default": "portrait",
+            },
+            {"name": "margins", "kind": "enum", "options": list(R.MARGINS), "default": "normal"},
         ],
         "vocabularies": {
             "colour_roles": list(R.ROLES),
@@ -53,6 +62,7 @@ def components_schema() -> dict:
             "width": list(R.WIDTH),
             "tones": list(R.TONES),
             "events": list(R.EVENTS),
+            "image_fit": list(R.IMAGE_FITS),
         },  # fmt: skip
         "categories": list(R.CATEGORIES),
         "root_types": list(R.ROOT_TYPES),

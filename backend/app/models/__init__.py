@@ -1,5 +1,6 @@
 from app.models.connection import CodeEvent, ProjectConnection, TrackerEntry
 from app.models.design_document import DesignDocument
+from app.models.design_image import DesignImage
 from app.models.design_system import DesignSystem
 from app.models.documents import DocumentRoot, DocumentTaskLink, ProjectDocument
 from app.models.knowledge import (
@@ -30,6 +31,7 @@ __all__ = [
     "CodeEvent",
     "DeliverableDefinition",
     "DesignDocument",
+    "DesignImage",
     "DesignSystem",
     "DocumentRoot",
     "DocumentTaskLink",
