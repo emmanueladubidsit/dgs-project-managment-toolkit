@@ -1,7 +1,7 @@
 # ADR 0019 — Evaluation methodology adopted from harness-eval
 
 - **Status:** Accepted · 5 December 2026 · owner chose adoptions A, B, C and D and approved one throwaway run of the tool
-- **Implementation:** Not started
+- **Implementation:** Increment C implemented 5 December 2026 (awaiting owner acceptance); A, B and D not started
 - **Builds on:** ADR 0013–0015 (analyzer, code map, local review), ADR 0012 (layered Claude configuration)
 - **Numbering:** 0018 stays reserved for PDF and PowerPoint output (ADR 0017).
 
@@ -102,6 +102,15 @@ enforced". Files are read, never executed. Resource limits mirror ours (ADR 0014
 C first (smallest, immediate value, fixes the three warnings), then A, then B, then D (D also gates new rules from
 A and B). Each increment is tested and recorded in the roadmap before the next starts. Work starts after slice 2c
 of ADR 0017 is finished so the two do not collide on shared files and the test database.
+
+## Addendum — Claude plugin marketplace review (5 December 2026)
+
+`redhat-community-ai-tools/claude-plugins` (MIT, 15 plugins; only its README page was read, no code) was reviewed
+for integrations. Owner accepted the recommendations: (1) extend **B** to detect `.claude-plugin/`,
+`plugin-schema.json` and MCP configs in analysed repositories and apply the same rules (unpinned servers,
+plaintext secrets, prompt-injection phrases), taking the idea from its `skill-scanner` plugin; (2) later,
+package this workspace's skills and agents as a plugin for reuse; (3) an MCP server exposing the workspace
+read-only would need its own ADR and approval first; (4) none of the Red Hat-specific plugins are installed.
 
 ## Revisit when
 

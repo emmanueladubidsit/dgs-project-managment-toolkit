@@ -29,7 +29,10 @@ Then open **http://localhost:3010**.
 | `make voice` | Optional: install local Whisper transcription |
 | `make test` | Backend + frontend unit/component tests |
 | `make e2e` | Browser end-to-end journey (needs `make api` and `make web-prod` running) |
-| `make check` | Lint and type-check everything |
+| `make check` | Lint, type-check, and the workspace self-check (`scripts/check_workspace.py`) |
+| `make doctor` | Read-only health check: ports, migrations, AI key presence, containers, backups |
+| `make approval` | List reasons the current changes need owner approval (reports only) |
+| `make help` | List the commands |
 | `make backup` | Write a database backup to `backups/` |
 
 ## What works today

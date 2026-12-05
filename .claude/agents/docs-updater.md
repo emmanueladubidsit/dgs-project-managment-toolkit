@@ -2,6 +2,7 @@
 name: docs-updater
 description: Updates project documentation, the roadmap session log and reports to match verified implementation. Use after a change is implemented and tested.
 tools: Read, Grep, Glob, Edit, Write
+disallowedTools: Bash
 model: sonnet
 ---
 

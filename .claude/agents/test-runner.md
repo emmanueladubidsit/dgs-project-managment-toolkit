@@ -2,6 +2,7 @@
 name: test-runner
 description: Runs the project's tests and checks and reports actual results. Use to verify a change or confirm a quality gate; does not edit files.
 tools: Read, Grep, Glob, Bash
+disallowedTools: Edit, Write, NotebookEdit
 model: haiku
 ---
 

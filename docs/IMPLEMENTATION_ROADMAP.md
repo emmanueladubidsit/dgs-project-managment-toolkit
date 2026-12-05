@@ -19,6 +19,14 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 5 December 2026 — ADR 0019 increment C (workspace self-check, `make doctor`, approval classifier)
+
+- **Built:** `scripts/check_workspace.py` (links, router rows, agent and skill front matter, 8 KB always-loaded budget, prose-versus-enforced constraints, ADR/migration/roadmap drift; errors fail, drift is a warning with the real value) now runs in `make check`; `scripts/doctor.py` (`make doctor`, read-only: ports 3010/8010/5433, migrations at head, AI key *presence*, containers, backup age); `scripts/needs_approval.py` (`make approval`: reasons from the git diff, never blocks or approves); `make help`.
+- **Agents:** `disallowedTools` added to `docs-updater` (`Bash`), `implementer` (`Bash(git commit:*)`, `Bash(git push:*)`) and `test-runner` (`Edit`, `Write`, `NotebookEdit`). Limit: `test-runner` keeps Bash, which can still write files through the shell; that cannot be enforced by a tool list. `session-end-report` description now starts "Use when …". These are owner-visible changes to `.claude/agents/*.md`, made under ADR 0019 C3, which the owner accepted.
+- **Tests:** `backend/tests/test_workspace_check.py`, 18 tests (clean workspace, each error and warning kind, real workspace has no errors, approval triggers and quiet cases). Ran the new file only; the full suite was last run before these scripts (2,832 passed).
+- **Result on this repository:** `check_workspace.py` 0 errors; the one warning (roadmap did not mention ADR 0019) is cleared by this entry. `make doctor`: all checks ok.
+- **Not done:** ADR 0019 A, B and D; the Python script is not yet wired into CI (none exists).
+
 ### 5 December 2026 — slice 2c (frontend: pictures, Word, AI draft and revise) (ADR 0017)
 
 - **Built (frontend only; no new dependency; no backend file changed):**

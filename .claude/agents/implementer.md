@@ -2,6 +2,7 @@
 name: implementer
 description: Implements an approved, scoped code change in the backend or frontend and writes its tests. Use for bug fixes, features, migrations and UI changes once requirements are clear.
 tools: Read, Grep, Glob, Edit, Write, Bash
+disallowedTools: Bash(git commit:*), Bash(git push:*)
 model: sonnet
 ---
 

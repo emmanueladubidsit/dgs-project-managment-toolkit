@@ -1,5 +1,5 @@
 # Convenience commands. Run from the repository root.
-.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup
+.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup doctor help approval
 
 setup: db
 	cd backend && [ -f .env ] || cp .env.example .env
@@ -47,8 +47,18 @@ e2e:
 check:
 	cd backend && uv run ruff check app tests && uv run ruff format --check app tests
 	cd frontend && npm run lint && npm run typecheck
+	python3 scripts/check_workspace.py
 
 backup:
 	mkdir -p backups
 	docker exec dgs-workspace-db pg_dump -U dgs -Fc dgs_workspace > backups/workspace-$$(date +%F-%H%M).dump
 	@echo "Backup written to backups/ (git-ignored)"
+
+doctor:  ## read-only health check of ports, database, AI key presence, containers and backups
+	python3 scripts/doctor.py
+
+approval:  ## list reasons the working tree needs owner approval (never approves or blocks)
+	python3 scripts/needs_approval.py
+
+help:  ## list the commands
+	@grep -hE '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/' | sort

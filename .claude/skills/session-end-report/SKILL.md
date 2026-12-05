@@ -1,6 +1,6 @@
 ---
 name: session-end-report
-description: Use at the end of a substantial working session to update trackers, record tests and decisions, and summarise next priorities.
+description: Use when a substantial working session is ending, to update trackers, record tests and decisions, and summarise next priorities.
 ---
 <!-- header -->
 > **Purpose:** Checklist for the end-of-session report.

@@ -69,6 +69,7 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query"]
 "app/services/ai/features.py" = ["E501"]  # prompt prose
 "app/services/design_document/*.py" = ["E501"]  # registry and message tables read best one entry per line
 "app/services/design_render/*.py" = ["E501"]  # embedded CSS and markup templates
+"tests/test_workspace_check.py" = ["E501"]  # fixture documents are written as single strings
 "tests/test_design_document.py" = ["E501"]
 "tests/test_design_render.py" = ["E501"]
 "tests/test_tracker*.py" = ["E501"]
