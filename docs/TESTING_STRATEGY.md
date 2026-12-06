@@ -69,6 +69,21 @@ word for word, audio deleted after transcription, no temporary files left.
   still applied), the Markdown and Word and PowerPoint documents, and migration 0014 (additive, down and up,
   `alembic check` clean). Frontend: verdict text, chips, waive dialog (reason required, disabled for defects),
   waived state and the comparison summary in `repo-review.test.tsx`.
+- **AI-agent setup (`test_agent_setup.py`, ADR 0019 B):** synthetic repositories written to pytest's temporary
+  folder (no third-party code). Path classification for each tool; a well-formed setup that raises nothing;
+  each of the 22 rules positive and negative (misspelt, unknown and missing front matter keys, broken links
+  and inline paths, hook scripts, permission wildcards, switched-off prompts, secrets located but never
+  stored, secret-looking files in agent folders listed and not opened, floating images, unpinned MCP servers,
+  plaintext MCP secrets, injection phrases, hidden characters, deny-versus-instruction and prose-only
+  constraints, plugin manifests); a registry test that every `agent_setup.*` rule is emitted by some fixture
+  and classified; verdict semantics (defect fails, policy asks for review, signals pass); resource limits
+  (file count, total bytes, time, oversize file, references per file) each applied and reported; hook scripts
+  and commands never run (`subprocess` and `os.system` replaced by functions that fail; a hook script that
+  would create a file); a linked instruction file neither followed nor read; and an end-to-end review that
+  checks the stored review, the API response, Word, Markdown and PowerPoint for the absence of secret values
+  and file bodies, and the waiver rules. Frontend: the category label, count, filter and tooling panel in
+  `repo-review.test.tsx` and `repo-review.test.ts`. Real-world precision of the rules is not measured (ADR
+  0019 D).
 - **No network in tests.** Cloning is not exercised against GitHub; AI modes are tested with fakes,
   not a real model.
 - Fixture repositories are created under `backend/tests/_tmp_review`, inside `$HOME`, because

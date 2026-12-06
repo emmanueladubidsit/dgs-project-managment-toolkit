@@ -294,6 +294,22 @@ and nothing is cloned or copied: the folder is read in place and never changed o
    **Since the previous review.** When the same repository (same GitHub link or same folder) was reviewed
    before, the tab shows how many findings are new, fixed, still open or waived, and the downloaded
    Word, PowerPoint and Markdown documents gain a **Changes since the previous review** section.
+   **AI-agent setup.** The fifth category, **AI-agent setup**, looks at how the repository is set up for AI
+   coding agents: instruction files (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.cursorrules`, Windsurf, Cline and
+   Copilot instruction files), and for Claude Code also skills, agents, commands, settings, hooks, MCP
+   configurations (`.mcp.json`) and plugin manifests. A panel above the findings lists the tools found and how
+   far each was checked. Claude Code is checked fully; for the other tools the instruction files and MCP
+   configuration are checked and the rest is shown as **detected, not evaluated**. The rules look for a missing
+   or oversized instruction file, misspelt or missing skill and agent keys, descriptions that do not say when to
+   use them, broken file references, hooks that point to a missing script, broad permissions (for example
+   `Bash(*)`) and switched-off permission prompts, secrets in agent files, unpinned MCP servers and `:latest`
+   images, prompt-injection phrases and hidden characters, and two cross-file checks (a deny rule that an
+   instruction contradicts, and a rule written only in prose, such as "do not commit", that the agent's tools
+   still allow). Limits: the files are only read, never run, so nothing says whether a hook or server works;
+   prose rules are heuristics marked **Approximate**; settings kept outside the repository (your user-level
+   or managed settings) are not visible; and a review made before this category existed shows no agent
+   setup. Broad permissions, switched-off prompts, unpinned servers and floating images are policy items you
+   decide on and can waive; a hook that points to a missing script is a defect and cannot be waived.
 5. **What this review did not check** is shown at the top of the tab. It is a static review: nothing in the
    repository is executed (no tests, linters, builds or scripts), no vulnerability or advisory lookup is
    made, call and inheritance links are approximate, test coverage is judged by file naming only, secret

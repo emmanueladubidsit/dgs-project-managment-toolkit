@@ -31,7 +31,7 @@ from tests.test_repo_analyzer import (  # noqa: F401
 
 REVIEW_DIR = Path(review_pkg.__file__).parent
 RULE_ID = re.compile(
-    r"""["']((?:architecture|quality|security|operations|dependencies)\.[a-z_]+)["']"""
+    r"""["']((?:architecture|quality|security|operations|dependencies|agent_setup)\.[a-z_]+)["']"""
 )
 
 

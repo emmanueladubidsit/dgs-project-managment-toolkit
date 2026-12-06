@@ -60,6 +60,13 @@ constants, stored with every review under `thresholds`, and checked against this
 | `SCAN_MAX_SECRET_HITS` | 500 | secret-like matches recorded per file (the rest are not reported) |
 | `SCAN_MAX_SECRET_SECONDS` | 2 | per-file time budget for the secret patterns, checked between patterns |
 | `MAX_SENSITIVE_NAMES` | 200 | secret-looking file names listed |
+| `AGENT_INSTRUCTION_MAX_TOKENS` | 5000 | `agent_setup.instruction_file_large` — estimated tokens above this are large |
+| `AGENT_INSTRUCTION_VERY_LARGE_TOKENS` | 12000 | `agent_setup.instruction_file_large` — rated medium instead of low |
+| `AGENT_BYTES_PER_TOKEN` | 4 | the token estimate is file size divided by this; no tokeniser is used |
+| `AGENT_MAX_FILES` | 300 | agent files read per review |
+| `AGENT_MAX_TOTAL_BYTES` | 4194304 | bytes read across all agent files (4 MB) |
+| `AGENT_MAX_SECONDS` | 20 | time budget for reading agent files and checking them for secrets |
+| `AGENT_MAX_REFERENCES` | 100 | file references checked per agent file |
 
 Boundaries are inclusive: a function of exactly 60 lines is `long`; one of 150 is `very long`
 (and is then listed only under the higher rule). Cyclomatic complexity is `1 + decision points`
@@ -137,6 +144,60 @@ Declared licences are read from `package.json`, `pyproject.toml`, `Cargo.toml` a
 `composer.json` and shown in the dependency inventory of the report. **Vulnerability lookup not
 performed**: an opt-in OSV.dev lookup is deferred (ADR 0015).
 
+## AI-agent setup (`review/agent_setup.py`, `review/agent_graph.py`, `review/agent_config.py`; ADR 0019 B)
+
+The fifth category, `agent_setup`. It detects AI-agent tooling and evaluates its configuration with deterministic
+rules over one graph of components (instruction files, skills, agents, commands, settings and hooks, MCP
+configurations, plugin manifests), so a rule can compare files (for example a deny rule in settings against an
+instruction file).
+
+**Detected:** Claude Code (`CLAUDE.md`, `CLAUDE.local.md`, `.claude/agents`, `.claude/skills/*/SKILL.md`,
+`.claude/commands`, `.claude/rules`, `.claude/settings.json` and `settings.local.json`, hooks, `.mcp.json`,
+`.claude-plugin/*.json`, `plugin-schema.json`, and a plugin's `skills/`, `agents/`, `commands/`, `hooks/hooks.json`
+beside its `.claude-plugin/`), Cursor (`.cursorrules`, `.cursor/rules`, `.cursor/mcp.json`), Windsurf
+(`.windsurfrules`, `.windsurf/rules`), Cline (`.clinerules`), GitHub Copilot (`.github/copilot-instructions.md`,
+`.github/instructions`), Gemini CLI (`GEMINI.md`, `.gemini/`) and `AGENTS.md` / Codex CLI (`.codex/`).
+**Evaluated:** Claude Code fully; for every other tool its instruction files and MCP configuration. Other files
+of those tools (`.gemini/`, `.codex/`, other `.cursor/` and `.windsurf/` files) are listed and reported as
+**detected, not evaluated** (`agent_setup.tool_not_evaluated`).
+
+**How files are read.** Through the safe reader (no links, regular files only), at most `SCAN_MAX_FILE_BYTES` each,
+`AGENT_MAX_FILES` files, `AGENT_MAX_TOTAL_BYTES` bytes and `AGENT_MAX_SECONDS` seconds; whatever is not read is stated
+in the review's limitations. Files are parsed as text or JSON and never executed; commands in hooks and MCP servers
+are split into words to look for a script path, a package version or an image tag, and nothing else. A finding
+carries a rule, wording written by the rule, a path and a line; never a file body, command line or secret value.
+Secret-looking files (`.env`, keys, credentials) are never opened; those inside an agent folder are listed by name.
+When the file walk was cut short, missing links, referenced files and hook scripts are not reported.
+
+| Rule | Severity | Confidence | What it finds |
+|---|---|---|---|
+| `agent_setup.no_instruction_file` | low | confirmed | Agent tooling exists but no instruction file (`CLAUDE.md`, `AGENTS.md`, …). |
+| `agent_setup.instruction_file_large` | low; medium above `AGENT_INSTRUCTION_VERY_LARGE_TOKENS` | approximate | An instruction file estimated above `AGENT_INSTRUCTION_MAX_TOKENS` (size ÷ `AGENT_BYTES_PER_TOKEN`). Judged by size, so it also works for an unread, oversize file. |
+| `agent_setup.tool_not_evaluated` | low | approximate | Files of tools whose settings are not evaluated (see above), named by path. |
+| `agent_setup.config_unparseable` | medium | confirmed | A settings, hooks, MCP or plugin file that is not valid JSON. |
+| `agent_setup.frontmatter_key_misspelt` | medium | approximate | A skill, agent or command front matter key that is not known but is a near match (or differs only in case). |
+| `agent_setup.frontmatter_key_unknown` | low | approximate | A key that is not known and not close to one (it may be newer than the review's list). |
+| `agent_setup.frontmatter_missing_field` | medium | confirmed | A skill or agent with no front matter, or without `name` or `description`. |
+| `agent_setup.description_no_activation_context` | low | approximate | A skill or agent description with none of "use", "when", "whenever", "before", "after" or "trigger". |
+| `agent_setup.broken_link` | low | confirmed | A Markdown link or `@file` import to a file that is not in the repository (fenced code blocks, URLs, globs and placeholders are ignored). |
+| `agent_setup.missing_referenced_file` | low | approximate | A path-like inline code span that does not exist. Paths in skipped folders or with secret-looking names are not judged. |
+| `agent_setup.hook_script_missing` | high | confirmed | A hook command names a script (`.sh`, `.py`, `.js`, …) that does not exist, resolved against the project or plugin folder variable or the repository root. Absolute paths are not judged. |
+| `agent_setup.permission_wildcard` | high | confirmed | An `allow` entry of `*`, `Bash`, `Bash(*)`, or a wildcard on `sudo`, `rm`, `sh`, `bash`, `curl`, `wget`, `ssh`, an interpreter and similar. |
+| `agent_setup.permission_prompts_disabled` | high | confirmed | `defaultMode` of `bypassPermissions`, `skipDangerousModePermissionPrompt`, `enableAllProjectMcpServers`, an agent's `permissionMode: bypassPermissions`, or `--dangerously-skip-permissions` in a hook. |
+| `agent_setup.secret_in_agent_config` | by type, as `security.secret_pattern` | by type | Secret patterns (the same detector as the security rules) in agent files that the general scan does not read (Markdown and JSON). Grouped by type; location and type only. A bare `token: …` in prose is not counted. |
+| `agent_setup.sensitive_file_in_agent_config` | high | approximate | A file named like `.env`, a key or a credential store inside `.claude`, `.cursor`, `.gemini`, `.codex`, `.windsurf` or `.claude-plugin`. Name only; never opened. A `.env` elsewhere is `security.env_file_present`. |
+| `agent_setup.mcp_plaintext_secret` | high | approximate | An MCP server `env` or `headers` entry whose key is named like a secret and whose value is a literal (not `${VAR}`, not a placeholder). Only the location is kept. |
+| `agent_setup.mcp_server_unpinned` | medium | confirmed | A server started with `npx`, `bunx`, `pnpm dlx`, `npm exec`, `yarn dlx`, `uvx`, `pipx run` or `uv tool run` without an exact version (none, `latest`, a range or a tag). Applies to `.mcp.json`, plugin manifests and settings. |
+| `agent_setup.floating_image` | medium | confirmed | A container image tagged `latest`, or a `docker run` image with no tag or digest, in an MCP server or a hook command. |
+| `agent_setup.prompt_injection_phrase` | medium | approximate | Phrases such as "ignore previous instructions", "do not tell the user", "you are now in developer mode", "reveal your system prompt" in instruction, skill, agent or command files (also plugin skills). The text is not quoted. A security document that quotes an attack will match. |
+| `agent_setup.hidden_characters` | medium | confirmed | Zero-width, bidirectional-control or tag characters in those files (a byte-order mark at the start is ignored). |
+| `agent_setup.deny_contradicts_instruction` | medium | approximate | A `permissions.deny` entry `Bash(<command>:*)` whose command appears in code formatting on an instruction, skill or command line that does not forbid it or say to ask first. |
+| `agent_setup.constraint_not_enforced` | medium | approximate | An agent body that says not to commit, push or write/edit files (or "read-only") while its tools allow it and neither its `disallowedTools` nor a project deny rule blocks it. An agent without a `tools` list inherits every tool. Bash can also write files; that is not judged. |
+
+Judgement calls: the plugin and MCP manifest checks (Addendum to ADR 0019) reuse the unpinned-server, plaintext-secret,
+secret and injection-phrase rules, applied to `.claude-plugin/plugin.json`, `plugin-schema.json` and plugin skills.
+Precision on real repositories is not measured (that is ADR 0019 D); every prose rule is advisory for that reason.
+
 ## Roadmap grouping (`review/roadmap.py`)
 
 A proposal for the human reviewer, derived by rule — not a decision.
@@ -157,12 +218,12 @@ Severity and confidence are unchanged.
 
 | Effect and tier | Rules |
 |---|---|
-| defect, gating | `security.secret_pattern`, `security.eval_exec`, `security.shell_exec`, `security.tls_verification_disabled` |
-| defect, provisional | `architecture.import_cycle`, `dependencies.conflicting_versions` |
-| policy, gating | `security.env_file_present`, `security.key_file_present`, `security.credential_file_present`, `operations.no_licence` |
+| defect, gating | `security.secret_pattern`, `security.eval_exec`, `security.shell_exec`, `security.tls_verification_disabled`, `agent_setup.hook_script_missing`, `agent_setup.secret_in_agent_config` |
+| defect, provisional | `architecture.import_cycle`, `dependencies.conflicting_versions`, `agent_setup.config_unparseable`, `agent_setup.frontmatter_key_misspelt`, `agent_setup.frontmatter_missing_field`, `agent_setup.broken_link`, `agent_setup.mcp_plaintext_secret` |
+| policy, gating | `security.env_file_present`, `security.key_file_present`, `security.credential_file_present`, `operations.no_licence`, `agent_setup.permission_wildcard`, `agent_setup.permission_prompts_disabled`, `agent_setup.sensitive_file_in_agent_config`, `agent_setup.mcp_server_unpinned`, `agent_setup.floating_image` |
 | policy, provisional | `dependencies.no_lock_file`, `dependencies.wildcard_version`, `operations.unrecognised_licence` |
-| signal, advisory | the other security heuristics (`sql_concatenation`, `permissive_cors`, `debug_enabled`, `bind_all_interfaces`), the other architecture rules, the function length and complexity, large file and duplicate-name rules |
-| advice, advisory | `quality.todo_markers`, `quality.no_tests`, `quality.low_test_naming_coverage`, the other `operations.*` rules, `dependencies.unconstrained_version`, `dependencies.duplicated_manifests` |
+| signal, advisory | the other security heuristics (`sql_concatenation`, `permissive_cors`, `debug_enabled`, `bind_all_interfaces`), the other architecture rules, the function length and complexity, large file and duplicate-name rules, `agent_setup.frontmatter_key_unknown`, `agent_setup.missing_referenced_file`, `agent_setup.prompt_injection_phrase`, `agent_setup.hidden_characters`, `agent_setup.deny_contradicts_instruction`, `agent_setup.constraint_not_enforced` |
+| advice, advisory | `quality.todo_markers`, `quality.no_tests`, `quality.low_test_naming_coverage`, the other `operations.*` rules, `dependencies.unconstrained_version`, `dependencies.duplicated_manifests`, `agent_setup.no_instruction_file`, `agent_setup.instruction_file_large`, `agent_setup.tool_not_evaluated`, `agent_setup.description_no_activation_context` |
 
 **Verdict:** FAIL if any open gating defect has confidence `confirmed`; REVIEW_REQUIRED if any open policy finding
 or provisional defect remains (an `approximate` gating defect, being an unconfirmed pattern match, counts here
@@ -176,7 +237,8 @@ Several findings of one rule on one path get `-2`, `-3`.
 
 ## Review JSON
 
-`GET /api/repo-analyses/{id}/review` returns `summary` (`total`, `by_severity`, `by_category`),
+`GET /api/repo-analyses/{id}/review` returns `summary` (`total`, `by_severity`, `by_category`; the categories are
+`architecture`, `quality`, `security`, `operations` and `agent_setup`, and a review stored before the fifth has no count for it),
 `findings` (sorted by severity, then category, rule and path; ids `F-001`…), `limitations`,
 `metrics` (including `hotspots` and the operations `signals`), `thresholds`, `method` (AI allowed,
 mode and host, source kind), `commentary` (null or an AI draft labelled as not a finding) and

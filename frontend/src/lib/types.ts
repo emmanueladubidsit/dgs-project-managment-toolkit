@@ -504,7 +504,7 @@ export interface RepoAnalysis extends RepoAnalysisSummary {
 // ---------------------------------------------------------------- repository review (ADR 0015)
 // Findings are rule-based. Every string comes from an untrusted repository: render as plain text only.
 export type ReviewSeverity = "critical" | "high" | "medium" | "low";
-export type ReviewCategory = "architecture" | "quality" | "security" | "operations";
+export type ReviewCategory = "architecture" | "quality" | "security" | "operations" | "agent_setup";
 export type ReviewConfidence = "confirmed" | "approximate";
 export interface ReviewEvidence { path: string; line: number | null }
 export interface ReviewFinding {

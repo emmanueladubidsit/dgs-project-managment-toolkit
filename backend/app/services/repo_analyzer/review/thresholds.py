@@ -24,6 +24,14 @@ DUPLICATE_SYMBOL_MIN_FILES = 3
 # operations
 README_MIN_BYTES = 500
 LOGGING_MIN_SOURCE_FILES = 5  # judge logging only when at least this many source files exist
+# agent setup (ADR 0019 B)
+AGENT_INSTRUCTION_MAX_TOKENS = 5000  # an always-loaded instruction file above this is large
+AGENT_INSTRUCTION_VERY_LARGE_TOKENS = 12000  # ... and above this it is rated medium
+AGENT_BYTES_PER_TOKEN = 4  # the estimate is size / 4; no tokeniser is used
+AGENT_MAX_FILES = 300  # agent files read per review
+AGENT_MAX_TOTAL_BYTES = 4 * 1024 * 1024  # bytes read across all agent files
+AGENT_MAX_SECONDS = 20.0  # time budget for reading and evaluating agent files
+AGENT_MAX_REFERENCES = 100  # file references checked per agent file
 # bounds
 MAX_EVIDENCE = 25  # evidence rows kept per finding (the full count is stored as `occurrences`)
 SCAN_MAX_FILES = 3000

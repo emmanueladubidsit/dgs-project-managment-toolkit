@@ -8,6 +8,7 @@ from pathlib import Path
 
 from app.services.repo_analyzer import facts as facts_mod
 from app.services.repo_analyzer.review import (
+    agent_setup,
     architecture,
     dependencies,
     inventory,
@@ -89,6 +90,7 @@ def run_review(
         + security.run(ctx)
         + operations.run(ctx)
         + dependencies.run(ctx)
+        + agent_setup.run(ctx)
     )
     findings = verdict.annotate(_order(findings))
     limitations = list(LIMITATIONS) + ctx.scan_notes

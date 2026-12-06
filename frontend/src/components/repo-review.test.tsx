@@ -105,6 +105,48 @@ describe("ReviewTab states", () => {
   });
 });
 
+describe("AI-agent setup category (ADR 0019 B)", () => {
+  const tool = (o: Record<string, unknown>) => ({ tool: "x", label: "X", scope: "full", scope_text: "evaluated", files: 1, not_evaluated: 0, ...o });
+  const agentReview = () => {
+    const base = review();
+    return review({
+      summary: { ...base.summary, total: 4, by_category: { ...base.summary.by_category, agent_setup: 1 } },
+      findings: [...base.findings, finding({ id: "F-004", category: "agent_setup", rule_id: "agent_setup.permission_wildcard", title: "Broad permission granted to the agent (1)" })],
+      metrics: {
+        agent_setup: {
+          tools: [
+            tool({ tool: "claude_code", label: "Claude Code", files: 3 }),
+            tool({ tool: "gemini", label: "Gemini CLI", scope: "instructions", scope_text: "instruction files evaluated; other files detected, not evaluated", files: 2, not_evaluated: 1 }),
+          ],
+        },
+      },
+    });
+  };
+  it("counts the category, offers it as a filter and filters by it", async () => {
+    apiMock.mockResolvedValue(agentReview());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    const table = await screen.findByRole("table", { name: "By category" });
+    expect(within(table).getByRole("row", { name: /AI-agent setup\s*1/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "AI-agent setup" })).toBeInTheDocument();
+    await userEvent.selectOptions(screen.getByLabelText("Category"), "agent_setup");
+    expect(screen.getByText("Showing 1 of 4 findings.")).toBeInTheDocument();
+  });
+  it("lists the tooling found and says what was detected but not evaluated", async () => {
+    apiMock.mockResolvedValue(agentReview());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    expect(await screen.findByRole("heading", { name: "AI-agent tooling detected" })).toBeInTheDocument();
+    expect(screen.getByText("Claude Code")).toBeInTheDocument();
+    expect(screen.getByText("Gemini CLI")).toBeInTheDocument();
+    expect(screen.getByText(/1 detected, not evaluated/)).toBeInTheDocument();
+  });
+  it("shows no tooling panel for a review without agent tooling or from before the category", async () => {
+    apiMock.mockResolvedValue(review());
+    renderWithProviders(<ReviewTab analysis={analysis()} />);
+    await screen.findByRole("table", { name: "By category" });
+    expect(screen.queryByRole("heading", { name: "AI-agent tooling detected" })).toBeNull();
+  });
+});
+
 describe("findings", () => {
   it("lists most severe first and expands with the keyboard", async () => {
     apiMock.mockResolvedValue(review());

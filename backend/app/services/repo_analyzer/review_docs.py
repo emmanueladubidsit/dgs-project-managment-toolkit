@@ -46,7 +46,8 @@ CONFIDENCE_DEFINITIONS = {
     "approximate": "A pattern match or heuristic (name-matched edges, text patterns, file names). "
     "A person should verify it.",
 }
-CATEGORY_LABELS = {c: c.capitalize() for c in CATEGORIES}
+CATEGORY_LABELS = {c: c.replace("_", " ").capitalize() for c in CATEGORIES}
+CATEGORY_LABELS["agent_setup"] = "AI-agent setup"
 
 
 # ------------------------------------------------------------------ text helpers
@@ -245,7 +246,7 @@ def _executive(v: _View) -> list[str]:
     )
     out += _table(
         ["Category", "Findings"],
-        [[CATEGORY_LABELS[c], str(s["by_category"][c])] for c in CATEGORIES],
+        [[CATEGORY_LABELS[c], str(s["by_category"].get(c, 0))] for c in CATEGORIES],
     )
     top = [f for f in v.findings if f["severity"] in {"critical", "high"}][:5] or v.findings[:5]
     out += ["### Top risks", ""]
@@ -459,6 +460,28 @@ def _findings(v: _View) -> list[str]:
     return out
 
 
+def _agent_setup(v: _View) -> list[str]:
+    """Which agent tooling was found and how far it was evaluated (ADR 0019 B)."""
+    out = ["### AI-agent setup", ""]
+    info = (v.review.get("metrics") or {}).get("agent_setup")
+    if info is None:
+        return out + ["This review was generated before the AI-agent setup category existed.", ""]
+    if not info.get("tools"):
+        return out + ["No AI-agent tooling was detected in the repository.", ""]
+    count = sum(1 for f in v.findings if f["category"] == "agent_setup")
+    out += [
+        f"{count} finding(s) in this category appear in the tables above. Configuration files were "
+        "read as text and never executed; no secret value or file body is stored. A tool shown as "
+        "'detected, not evaluated' has files that were listed but not judged.",
+        "",
+    ]
+    out += _table(
+        ["Tool", "Files", "Evaluation"],
+        [[_t(x["label"]), str(x["files"]), _t(x["scope_text"])] for x in info["tools"]],
+    )
+    return out
+
+
 def _waived_tag(f: dict) -> str:
     w = f.get("waiver")
     return (
@@ -615,7 +638,10 @@ def _slides(v: _View) -> list[Slide]:
                 f"Verdict: {VERDICT_TEXT[v.verdict['verdict']]}",
                 f"{s['total']} finding(s); no overall score or grade",
                 "By severity: " + ", ".join(f"{s['by_severity'][x]} {x}" for x in SEVERITIES),
-                "By category: " + ", ".join(f"{s['by_category'][c]} {c}" for c in CATEGORIES),
+                "By category: "
+                + ", ".join(
+                    f"{s['by_category'].get(c, 0)} {CATEGORY_LABELS[c].lower()}" for c in CATEGORIES
+                ),
                 *[
                     f"{x['id']} ({x['severity']}): {_t(x['title'], 120)}"
                     for x in v.findings
@@ -647,9 +673,10 @@ def _slides(v: _View) -> list[Slide]:
         _theme(v, "quality", []),
         _theme(v, "security", ["Secret checks record location and type only"]),
         _theme(v, "operations", []),
+        _theme(v, "agent_setup", ["Configuration read as text, never executed"]),
     ]  # fmt: skip
-    slides[5].title, slides[6].title, slides[7].title = (
-        "Quality", "Security hygiene", "Operations and delivery readiness"
+    slides[5].title, slides[6].title, slides[7].title, slides[8].title = (
+        "Quality", "Security hygiene", "Operations and delivery readiness", "AI-agent setup"
     )  # fmt: skip
     top = v.findings[:TOP_FINDINGS]
     if top:
@@ -713,7 +740,8 @@ def build(
         subtitle += f" · {CONFIDENTIAL}"
     lines = (
         _cover(v) + _executive(v) + _method(v) + _breakdown(v) + _architecture(v)
-        + _highlights(v) + _findings(v) + _changes(v) + _roadmap(v) + _adoption(v) + _appendix(v)
+        + _highlights(v) + _findings(v) + _agent_setup(v) + _changes(v) + _roadmap(v)
+        + _adoption(v) + _appendix(v)
     )  # fmt: skip
     slides = _slides(v)
     if v.local:

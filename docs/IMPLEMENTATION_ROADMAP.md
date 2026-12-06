@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Last updated: **3 December 2026**. Update this file at the end of every working session.
+Last updated: **5 December 2026**. Update this file at the end of every working session.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -18,6 +18,13 @@ Last updated: **3 December 2026**. Update this file at the end of every working 
 | Post-MVP | Repository analyzer, code map and local review (ADRs 0013–0015) | Implemented — awaiting owner acceptance (uncommitted; migrations 0007–0010 applied to the real database on 3 December 2026; checked in a headless browser, not yet accepted) |
 
 ## Session log
+
+### 5 December 2026 — ADR 0019 increment B (AI-agent setup review, a fifth review category)
+
+- **Built:** category `agent_setup` (backend `CATEGORIES`, review summary, Word/PowerPoint/Markdown documents, frontend label, count and filter); detection of Claude Code (CLAUDE.md, `.claude/` agents, skills, commands, rules, settings, hooks; `.claude-plugin/`, `plugin-schema.json`, `.mcp.json`), Cursor, Windsurf, Cline, Copilot, Gemini CLI and `AGENTS.md`/Codex (`review/agent_graph.py`, one component graph); 22 deterministic rules in `review/agent_setup.py` and `review/agent_config.py`, all registered in `review/rules.py` with effect and tier (by effect and tier: 2 gating defects, 5 provisional defects, 5 gating policy items, 6 signals and 4 advice items; the list is in `docs/REPO_REVIEW_RULES.md`); a tooling panel in the Review tab; seven new thresholds (`AGENT_*`) stored with each review.
+- **Decisions to check:** (1) Claude Code is evaluated fully; for Cursor, Windsurf, Cline, Copilot, Gemini and `AGENTS.md` only instruction files (and `.cursor/mcp.json`) are evaluated and their other files are reported as "detected, not evaluated" — the owner may want more tools covered; (2) a committed `.env` is reported by the existing `security.env_file_present`; the new rule `agent_setup.sensitive_file_in_agent_config` covers secret-looking files inside agent folders, because `.env` files are never opened (ADR 0005, 0015); (3) rules that read prose are signals (advisory), so "constraint stated but not enforced" and "deny contradicts instruction" never drive the verdict; (4) a hook script that does not exist is a gating defect (decidable), but nothing is reported missing when the file walk was cut short; (5) the token budget is size divided by four, not a tokeniser; (6) no migration and no new dependency.
+- **Tests:** `backend/tests/test_agent_setup.py` and additions to `repo-review.test.tsx`, `repo-review.test.ts`, `test_review_docs.py` and the registry regex in `test_review_semantics.py`. The implementing agent could not run commands, so the lead ran them afterwards (6 December 2026): `ruff check --fix` corrected import ordering in 2 files and `ruff format` reformatted 4 files; then the full backend suite exited 0 with every test passing (2,998 tests counted from the progress output, a summary line was not printed), the frontend suite passed (285 tests, 21 files) and `make check` was clean. `make e2e` and a browser check were not run.
+- **Not done (by scope):** D (rule quality, fixture corpus precision and recall, generated rules reference); the live app was not restarted; no real repository was reviewed, so the precision of the new rules is unknown.
 
 ### 5 December 2026 — ADR 0019 increment A (review semantics: effect, tier, verdict, waivers, re-review comparison)
 

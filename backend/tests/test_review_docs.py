@@ -220,7 +220,7 @@ def test_pptx_has_the_agreed_slides(client, analysed):
     assert titles[0].endswith("repository review")
     for expected in ("Scope and method", "Executive summary", "Structure", "Stack",
                      "Architecture", "Quality", "Security hygiene",
-                     "Operations and delivery readiness", "Top findings",
+                     "Operations and delivery readiness", "AI-agent setup", "Top findings",
                      "Roadmap (proposal for the reviewer)", "Limitations",
                      "Confidential"):  # fmt: skip
         assert any(t.startswith(expected) for t in titles), expected

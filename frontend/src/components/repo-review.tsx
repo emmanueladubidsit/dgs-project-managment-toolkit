@@ -15,7 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { formatDateTime } from "@/lib/format";
 import { useRepoReview, useUnwaiveFinding, useWaiveFinding } from "@/lib/queries-library";
 import {
-  aiMethodText, canWaive, CATEGORIES, CATEGORY_LABEL, CONFIDENCE_LABEL, CONFIDENCES, CONFIDENTIAL_REMINDER, countRows,
+  agentSetupTools, aiMethodText, canWaive, CATEGORIES, CATEGORY_LABEL, CONFIDENCE_LABEL, CONFIDENCES, CONFIDENTIAL_REMINDER, countRows,
   EFFECT_HELP, EFFECT_LABEL, reasonProblem, TIER_LABEL, VERDICT_HELP, VERDICT_LABEL, waiveBlockedReason,
   downloadState, EXPORT_FORMATS, evidenceText, exportErrorMessage, fetchReviewDocument, filterFindings, isFiltered,
   labelOf, NO_FILTER, reviewLoadProblem, saveBlob, SEVERITIES, SEVERITY_LABEL,
@@ -127,6 +127,27 @@ export function ReviewCounts({ summary }: { summary: RepoReview["summary"] }) {
         <CountTable caption="By severity" head="Severity" rows={countRows(summary.by_severity, SEVERITIES)} label={(k) => <SeverityMark severity={k} />} />
         <CountTable caption="By category" head="Category" rows={countRows(summary.by_category, CATEGORIES)} label={(k) => labelOf(CATEGORY_LABEL, k)} />
       </div>
+    </Section>
+  );
+}
+
+/** AI-agent tooling found in the repository and how far each tool was evaluated (ADR 0019 B). Text from the server. */
+export function AgentSetupPanel({ metrics }: { metrics: Record<string, unknown> }) {
+  const tools = agentSetupTools(metrics);
+  if (tools.length === 0) return null;
+  return (
+    <Section title="AI-agent tooling detected">
+      <p className="mb-3 text-xs text-muted-foreground">
+        Configuration files were read as text and never run. A tool marked as detected, not evaluated has files that were listed but not judged.
+      </p>
+      <ul className="space-y-1 text-sm">
+        {tools.map((t) => (
+          <li key={t.tool}>
+            <span className="font-medium">{t.label}</span>: {t.files} file{t.files === 1 ? "" : "s"}.{" "}
+            <span className="text-muted-foreground">{t.scope_text}{t.not_evaluated > 0 ? ` (${t.not_evaluated} detected, not evaluated)` : ""}.</span>
+          </li>
+        ))}
+      </ul>
     </Section>
   );
 }
@@ -446,9 +467,10 @@ function ReviewBody({ review, analysis }: { review: RepoReview; analysis: RepoAn
       <Limitations review={review} />
       <Commentary commentary={review.commentary} />
       <ReviewCounts summary={review.summary} />
+      <AgentSetupPanel metrics={review.metrics} />
       {review.findings.length === 0 ? (
         <EmptyState title="No findings were raised"
-          description="The rules for architecture, code quality, security hygiene and delivery readiness ran and raised nothing. That is not a guarantee: read what this review did not check above." />
+          description="The rules for architecture, code quality, security hygiene, delivery readiness and AI-agent setup ran and raised nothing. That is not a guarantee: read what this review did not check above." />
       ) : (
         <>
           <FindingsList findings={review.findings} analysisId={analysis.id} />

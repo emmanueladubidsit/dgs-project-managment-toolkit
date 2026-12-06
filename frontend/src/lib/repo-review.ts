@@ -4,12 +4,13 @@ import { ApiError } from "./api";
 import type { RepoReview, ReviewEvidence, ReviewFinding } from "./types";
 
 export const SEVERITIES = ["critical", "high", "medium", "low"] as const;
-export const CATEGORIES = ["architecture", "quality", "security", "operations"] as const;
+export const CATEGORIES = ["architecture", "quality", "security", "operations", "agent_setup"] as const;
 export const CONFIDENCES = ["confirmed", "approximate"] as const;
 
 export const SEVERITY_LABEL: Record<string, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 export const CATEGORY_LABEL: Record<string, string> = {
   architecture: "Architecture", quality: "Quality", security: "Security", operations: "Operations",
+  agent_setup: "AI-agent setup",
 };
 export const CONFIDENCE_LABEL: Record<string, string> = {
   confirmed: "Confirmed by rule", approximate: "Approximate — verify",
@@ -73,6 +74,16 @@ export function filterFindings(findings: ReviewFinding[], filter: FindingFilter)
 /** Counts rows for the two tables: every known key, in a fixed order, even when zero. */
 export const countRows = (counts: Record<string, number> | undefined, keys: readonly string[]) =>
   keys.map((k) => ({ key: k, count: counts?.[k] ?? 0 }));
+
+/** Agent tooling found in the repository (ADR 0019 B). Empty for a review stored before the category existed. */
+export interface AgentTool { tool: string; label: string; scope: string; scope_text: string; files: number; not_evaluated: number }
+export const agentSetupTools = (metrics: Record<string, unknown> | undefined): AgentTool[] => {
+  const block = metrics?.agent_setup as { tools?: unknown } | undefined;
+  if (!block || !Array.isArray(block.tools)) return [];
+  return block.tools.filter(
+    (t): t is AgentTool => !!t && typeof t === "object" && typeof (t as AgentTool).label === "string" && typeof (t as AgentTool).files === "number",
+  );
+};
 
 // ---------------------------------------------------------------- loading the review
 /** Explains a failed GET /review in plain English and says whether a retry makes sense. */

@@ -131,6 +131,12 @@ def _secret_hits(text: str) -> list[tuple[int, str, str, str]]:
     return out
 
 
+def secret_hits(text: str) -> list[tuple[int, str, str, str]]:
+    """(line, type label, severity, confidence) per secret-like match; never the matched text.
+    The same detector the security rules use (also used for agent configuration files)."""
+    return _secret_hits(text)
+
+
 def scan_text(rel: str, ext: str, data: bytes) -> FileScan:
     text = data.decode("utf-8", "replace")
     scan = FileScan(lines=text.count("\n") + (0 if text.endswith("\n") or not text else 1))

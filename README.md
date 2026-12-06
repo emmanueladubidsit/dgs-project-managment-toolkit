@@ -95,7 +95,7 @@ Then open **http://localhost:3010**.
   ([ADR 0009](docs/DECISIONS/0009-local-progress-file-sync.md)).
 - **Repository analyzer** *(implemented, awaiting owner acceptance)* — analyse a public
   `github.com` repository, or review a locally cloned private one: rule-based facts and findings
-  (architecture, quality, security, operations), a code map for Python, JS/TS, Go and Java with
+  (architecture, quality, security, operations, AI-agent setup), a code map for Python, JS/TS, Go and Java with
   quests, a quiz and an explorer, and Word/PowerPoint/PDF/Markdown review documents. Code is never
   executed and there is no overall score; AI is optional. Needs migrations 0007–0010 (`make migrate`;
   applied to the owner's database on 3 December 2026; checked in a headless browser, not accepted) ([ADR 0013](docs/DECISIONS/0013-github-repository-analyzer.md),

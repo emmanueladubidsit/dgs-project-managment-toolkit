@@ -10,7 +10,7 @@ from app.services.repo_analyzer.review import thresholds as T
 from app.services.repo_analyzer.review.rules import classify
 
 SEVERITIES = ("critical", "high", "medium", "low")
-CATEGORIES = ("architecture", "quality", "security", "operations")
+CATEGORIES = ("architecture", "quality", "security", "operations", "agent_setup")
 CONFIDENCES = ("confirmed", "approximate")
 
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "./api";
 import { stepperSteps } from "./repo-analysis";
 import {
-  aiMethodText, countRows, downloadState, evidenceText, exportErrorMessage, exportFileName, filterFindings, NO_FILTER,
+  agentSetupTools, aiMethodText, CATEGORIES, CATEGORY_LABEL, countRows, downloadState, evidenceText, exportErrorMessage, exportFileName, filterFindings, NO_FILTER,
   reviewLoadProblem, severityRank,
 } from "./repo-review";
 import type { ReviewFinding } from "./types";
@@ -57,6 +57,23 @@ describe("filterFindings", () => {
   });
   it("combines filters", () => {
     expect(filterFindings(list, { ...NO_FILTER, severity: "high", category: "operations" }).map((f) => f.id)).toEqual(["F-5"]);
+  });
+});
+
+describe("AI-agent setup category (ADR 0019 B)", () => {
+  it("is a listed category with a plain label, filterable like the others", () => {
+    expect(CATEGORIES).toContain("agent_setup");
+    expect(CATEGORY_LABEL.agent_setup).toBe("AI-agent setup");
+    const withAgent = [...list, F({ id: "F-6", category: "agent_setup", rule_id: "agent_setup.permission_wildcard", severity: "high" })];
+    expect(filterFindings(withAgent, { ...NO_FILTER, category: "agent_setup" }).map((f) => f.id)).toEqual(["F-6"]);
+    expect(countRows({ agent_setup: 2 }, CATEGORIES).find((r) => r.key === "agent_setup")?.count).toBe(2);
+  });
+  it("reads the detected tools and ignores a review stored before the category existed", () => {
+    expect(agentSetupTools({})).toEqual([]);
+    expect(agentSetupTools(undefined)).toEqual([]);
+    expect(agentSetupTools({ agent_setup: { tools: "nope" } })).toEqual([]);
+    const tool = { tool: "gemini", label: "Gemini CLI", scope: "instructions", scope_text: "x", files: 2, not_evaluated: 1 };
+    expect(agentSetupTools({ agent_setup: { tools: [tool, null, { label: 3 }] } })).toEqual([tool]);
   });
 });
 
