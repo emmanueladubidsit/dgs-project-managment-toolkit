@@ -22,6 +22,8 @@ first when starting a session (see CLAUDE.md); they are not repeated below.
 | Status update for the owner | `docs/IMPLEMENTATION_ROADMAP.md` | `status-update` | – | – | Every claim traceable to the roadmap or a test run |
 | Release readiness | `governance/definition-of-done.md`; `governance/source-control.md` | `release-readiness` | `security-reviewer`, `test-runner` | – | Owner acceptance |
 | Commit, branch or PR | `governance/source-control.md` | – | – | Only when the owner asks | `make check` |
+| Push, pull, merge, protect main; review a contributor's change; handle a feature request from someone who is not an owner | `governance/collaboration.md`; `.claude/OWNERS` | – | – | Suggestion and prototype only for contributors | `make guard` |
+| Set up this way of working in another repository | `.claude/guides/standard-setup.md` | – | `implementer` | `implementer` | The guide's section 8 checks |
 | Deployment or environment change | `processes/playbooks/deploy.md`; `docs/DEVELOPMENT_SETUP.md` | – | `implementer` | `implementer` | Run the documented steps; label unverified ones |
 | Plan against a deadline | `processes/planning.md` | – | – | – | – |
 | Explain how something works | The relevant code | `explain-capability` | – | – | References are real paths |

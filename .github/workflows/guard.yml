@@ -1,0 +1,33 @@
+name: Contribution guard
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Contribution rules (never-commit files, owner-only paths, new modules)
+        run: python3 scripts/contribution_guard.py --base "origin/${{ github.base_ref }}" --actor "${{ github.event.pull_request.user.login }}"
+      - name: Contributor pull requests must implement an approved suggestion
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          owners=$(git show "origin/$BASE:.claude/OWNERS" | grep -v '^#' | tr '[:upper:]' '[:lower:]')
+          if echo "$owners" | grep -qx "$(echo "$AUTHOR" | tr '[:upper:]' '[:lower:]')"; then echo "owner: skipped"; exit 0; fi
+          num=$(printf '%s' "$BODY" | grep -oiE '(implements|closes|fixes|refs)[[:space:]]+#[0-9]+' | head -1 | grep -oE '[0-9]+')
+          if [ -z "$num" ]; then echo "Link the approved suggestion in the description, e.g. 'Implements #123'."; exit 1; fi
+          if ! gh issue view "$num" --repo "${{ github.repository }}" --json labels --jq '.labels[].name' | grep -qx approved; then
+            echo "Issue #$num is not labelled 'approved'. Wait for the owner's approval of the prototype."; exit 1
+          fi

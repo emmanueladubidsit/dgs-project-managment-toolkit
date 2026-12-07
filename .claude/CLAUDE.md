@@ -33,6 +33,7 @@ Prefer `graphify-out/` for code questions (`/graphify query "…"`); refresh it 
 - All services stay bound to localhost (no auth yet).
 - Every increment: implement → test → update docs and the roadmap session log.
 - Tests use `dgs_workspace_test` only; never point tests at the real database.
+- Not an owner (`git config user.name` not in `.claude/OWNERS`)? Suggest, don't build: `governance/collaboration.md`.
 
 <!-- added -->
 ## Task routing

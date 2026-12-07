@@ -2,7 +2,20 @@
 .env
 .env.*
 !.env.example
-# Python
+*.pem
+*.key
+*.p12
+# Personal Claude Code state (each developer's own; the shared .claude/ files are owner-maintained)
+.claude/settings.local.json
+.claude/memory/
+.claude/projects/
+.claude/worktrees/
+docker-compose.projects.yml
+# Python (virtual environments are never committed)
+venv/
+env/
+.venv/
+*.egg-info/
 __pycache__/
 *.pyc
 .venv/

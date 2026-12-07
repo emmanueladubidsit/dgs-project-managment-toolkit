@@ -1,0 +1,14 @@
+# Every change needs the owner's review before it can merge into main (branch protection: "Require review from
+# Code Owners"). Listing the sensitive areas separately documents them; the owner owns everything.
+*                         @emmanueladubidsit
+/.claude/                 @emmanueladubidsit
+/.github/                 @emmanueladubidsit
+/scripts/                 @emmanueladubidsit
+/backend/migrations/      @emmanueladubidsit
+/docs/DECISIONS/          @emmanueladubidsit
+/Makefile                 @emmanueladubidsit
+/docker-compose.yml       @emmanueladubidsit
+/backend/pyproject.toml   @emmanueladubidsit
+/backend/uv.lock          @emmanueladubidsit
+/frontend/package.json    @emmanueladubidsit
+/frontend/package-lock.json @emmanueladubidsit

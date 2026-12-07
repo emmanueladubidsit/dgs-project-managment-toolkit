@@ -1,5 +1,5 @@
 # Convenience commands. Run from the repository root.
-.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup doctor help approval rules-reference corpus-metrics
+.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup doctor help approval rules-reference corpus-metrics hooks guard
 
 setup: db
 	cd backend && [ -f .env ] || cp .env.example .env
@@ -70,3 +70,10 @@ corpus-metrics:  ## re-measure rule precision/recall on the fixture corpus, then
 
 help:  ## list the commands
 	@grep -hE '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/' | sort
+
+hooks:  ## install the commit and push guards (blocks secrets, venvs, main pushes by contributors)
+	git config core.hooksPath scripts/git-hooks
+	@echo "Git hooks installed (core.hooksPath = scripts/git-hooks)"
+
+guard:  ## check this branch against the contribution rules (what CI checks)
+	python3 scripts/contribution_guard.py --base origin/main

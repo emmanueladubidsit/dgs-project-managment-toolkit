@@ -30,6 +30,7 @@ Then open **http://localhost:3010**.
 | `make test` | Backend + frontend unit/component tests |
 | `make e2e` | Browser end-to-end journey (needs `make api` and `make web-prod` running) |
 | `make check` | Lint, type-check, and the workspace self-check (`scripts/check_workspace.py`) |
+| `make hooks` / `make guard` | Install the commit and push guards / check this branch against the contribution rules (see [CONTRIBUTING.md](CONTRIBUTING.md)) |
 | `make doctor` | Read-only health check: ports, migrations, AI key presence, containers, backups |
 | `make approval` | List reasons the current changes need owner approval (reports only) |
 | `make rules-reference` | Regenerate the rule tables in `docs/REPO_REVIEW_RULES.md` from the rule registry (`make check` fails if they are stale) |

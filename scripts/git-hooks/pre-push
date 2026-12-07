@@ -1,0 +1,21 @@
+#!/bin/sh
+# Installed by `make hooks`. Contributors may not push to main/master; nobody may delete or force-push it.
+root=$(git rev-parse --show-toplevel)
+name=$(git config user.name | tr '[:upper:]' '[:lower:]'); mail=$(git config user.email | tr '[:upper:]' '[:lower:]')
+owner=0
+while IFS= read -r line; do
+  case "$line" in ''|'#'*) continue ;; esac
+  l=$(printf '%s' "$line" | tr '[:upper:]' '[:lower:]')
+  [ "$l" = "$name" ] || [ "$l" = "$mail" ] && owner=1
+done < "$root/.claude/OWNERS"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master)
+      if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then echo "Deleting main is not allowed." >&2; exit 1; fi
+      if [ "$owner" -ne 1 ]; then echo "Contributors do not push to main. Push a branch and open a pull request." >&2; exit 1; fi
+      if [ "$remote_sha" != "0000000000000000000000000000000000000000" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha" 2>/dev/null; then
+        echo "This would rewrite main's history (a force push). Not allowed." >&2; exit 1
+      fi ;;
+  esac
+done
+exec python3 "$root/scripts/contribution_guard.py" --base origin/main

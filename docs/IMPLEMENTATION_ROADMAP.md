@@ -19,6 +19,12 @@ Last updated: **5 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 7 December 2026 — ADR 0021 collaboration rules and protected main
+
+- **Built:** `scripts/contribution_guard.py` (never-commit and owner-only path rules, new-module detection, owners read from `.claude/OWNERS`), git hooks (`scripts/git-hooks/`, `make hooks`, `make guard`), Claude Code `.claude/settings.json` (deny and ask rules) with a fail-closed `.claude/hooks/guard.py`, `.github/` (CODEOWNERS, pull request template, feature-suggestion issue form, *Contribution guard* workflow), `.gitignore` additions (virtualenvs, keys, personal Claude state), `CONTRIBUTING.md`, `SECURITY.md`, `.editorconfig`, `.claude/governance/collaboration.md`, and a portable copy-paste guide `.claude/guides/standard-setup.md`. Router rows added.
+- **Tests:** `backend/tests/test_contribution_guard.py` passes (40 tests). The guard hook blocked one of my own commands during the work, which showed it is live; I fixed it so it only looks at real git commands, not quoted text or here-documents. After the final change: `make check` clean and one full backend session exited 0 with every progress character a dot (3,196 tests counted from the progress output). `ask` rules for git commit and push were removed so the owner is not prompted on every commit; the hook still stops contributors.
+- **Not done / owner actions:** GitHub branch protection (settings listed in `collaboration.md` section 6), secret scanning and push protection, and a `LICENSE` choice are not applied; the CI workflow has not run on GitHub; Claude's `ask`/`deny` rule syntax has not been tried in a fresh session. `.claude/` and internal documents remain committed for the owner; contributors cannot change them.
+
 ### 7 December 2026 — ADR 0020 slice 1 (standards adoption: review, recommend, preview; read-only)
 
 - **Built:** `backend/app/services/standards_adoption/` (stack detection, deterministic recommendations, safe text handling, templates for the standards folder, preview with a confirmation token, source validation like local analyses), `backend/app/api/standards.py` (`/api/standards/recommend` and `/api/standards/preview`), and the `/standards` page (`components/standards.tsx`, `lib/standards.ts`, navigation entry). The page states that applying is not available yet. **Nothing is written to a project**: a search of the new service and API finds no write, directory-creation, rename, delete or subprocess call, and tests compare the project folder before and after.

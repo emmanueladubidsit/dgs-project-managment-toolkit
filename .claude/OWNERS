@@ -1,0 +1,6 @@
+# People who may change tooling, dependencies, styling, migrations, agent configuration and internal documents,
+# and who may commit and push to main. One git user.name, git user.email or GitHub login per line (case-insensitive).
+# Everyone else works through branches, pull requests and suggestions. CI reads this file from the BASE branch,
+# so a pull request cannot add its author here.
+EmmanuelAdubi
+emmanueladubidsit

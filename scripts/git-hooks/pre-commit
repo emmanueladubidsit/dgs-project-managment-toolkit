@@ -1,0 +1,3 @@
+#!/bin/sh
+# Installed by `make hooks`. Blocks never-commit files for everyone and owner-only paths for contributors.
+exec python3 "$(git rev-parse --show-toplevel)/scripts/contribution_guard.py" --staged

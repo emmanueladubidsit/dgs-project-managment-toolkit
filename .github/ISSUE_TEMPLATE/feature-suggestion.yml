@@ -1,0 +1,26 @@
+name: Feature suggestion
+description: Propose a new feature or change. It is prototyped and approved by the owner before any code goes in.
+labels: ["suggestion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Features are **not built straight into the application**. The flow is: suggestion → prototype → owner approval
+        (label `approved`) → implementation pull request. Do not open a code pull request before the label is added.
+  - type: textarea
+    id: problem
+    attributes: {label: Problem or opportunity, description: What is hard, missing or slow today?}
+    validations: {required: true}
+  - type: textarea
+    id: proposal
+    attributes: {label: Proposed behaviour, description: What should the user see and be able to do?}
+    validations: {required: true}
+  - type: textarea
+    id: impact
+    attributes:
+      label: What would it touch?
+      description: Modules, screens, data, dependencies, styling or tooling affected. Say "unknown" if you do not know.
+    validations: {required: true}
+  - type: textarea
+    id: prototype
+    attributes: {label: Prototype, description: Link or attach the prototype (HTML or image). It is reviewed before any code is written.}
