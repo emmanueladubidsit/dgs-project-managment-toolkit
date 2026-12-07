@@ -22,6 +22,7 @@ from app.api import (
     projects,
     repo_analyses,
     reports,
+    standards,
     system,
     tasks,
     tracker,
@@ -138,5 +139,6 @@ for module in (
     design_documents,
     design_images,
     design_ai,
+    standards,
 ):
     app.include_router(module.router, prefix="/api")

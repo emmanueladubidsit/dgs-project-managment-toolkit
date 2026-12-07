@@ -705,6 +705,45 @@ megapixels), `unreadable_image` (400), `ocr_unavailable` / `ocr_timeout` / `ocr_
 For `ai_vision` lines have `confidence: null` (the service gives none). `width` and `height` are the
 original upload's size; a longer side is reduced to 4,000 px before reading and a warning says so.
 
+## Project standards adoption (ADR 0020, slice 1)
+
+Both endpoints are `POST` because they take a body and run a read-only review, but they return `200` and change nothing: the
+project folder is only read, nothing is stored, and the review is kept in memory for ten minutes. Applying is slice 2 and does
+not exist yet. The folder rules are those of registered folders and local analyses (`repo_analyzer.local.validate_folder`:
+resolved real path, symlinks never followed, system and sensitive areas refused with one generic message, secret-looking files
+never opened).
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| `POST` | `/api/standards/recommend` | Runs the review of the source and returns stack, existing conventions and recommendations |
+| `POST` | `/api/standards/preview` | Returns the exact files (path, full text, SHA-256), the chosen recommendations, warnings and a confirmation token |
+
+Request fields, both endpoints: `source` `{ kind: "project" | "folder" | "analysis", id: uuid }` (`project`: the project's
+connected codebase folder; `folder`: a registered document folder; `analysis`: a finished local repository analysis, whose
+stored review is reused) and `agent_targets` (a non-empty list of `claude_code`, `generic`; default both). `/preview` adds
+`selected` (recommendation ids, each from the last `/recommend` result), `folder_name` (default `engineering-standards`; one
+safe path segment of 1 to 64 letters, digits, dots, hyphens or underscores, starting with a letter or digit, not existing in
+the project in any letter case) and `pointer_files` (`CLAUDE.md`, `AGENTS.md`; each only if offered for the chosen targets
+and absent from the project root; one that exists is left out with a warning).
+
+`/recommend` returns `{ source: {kind, id, label}, review: {generated_at, summary, limitations, reused_analysis,
+code_map_available}, stack: {language, languages, frameworks, test_runner, package_manager, lint_tools, format_tools, commands,
+supported, note}, existing_conventions: [{id, label, detail}], recommendations: [...], folder: {default_name, available,
+problem}, pointer_files: [{file, target, exists}], handover }`. Each recommendation: `id` (stable, `std.*`), `title`, `reason`,
+`finding_rule_ids`, `effort` (`S`/`M`/`L`), `risk` (`low`/`medium`/`high`), `default_selected`, `advice_only` (an owner action
+the agent is told not to do), `category`, `phase` (`owner`, `baseline`, `tooling`, `structure`) and `plan_step`
+`{action, verify, commit_message}`.
+
+`/preview` returns `{ source, folder_name, files: [{path, kind: "standards" | "pointer", text, sha256, size}], total_bytes,
+max_bytes (204800), recommendations, warnings, handover, writes_nothing: true, confirmation: {token, expires_at,
+content_hash} }`. The token is an HMAC over the source, real folder, folder name, content hash and an expiry (15 minutes), signed
+with a secret generated for each server process; slice 2 will verify it before writing, so a restart invalidates open previews.
+
+Errors: `404 not_found` (unknown source), `409 review_not_ready` (an analysis that has not finished), `403
+repo_analyzer_disabled`, `422 validation_error` (body fields; a folder that cannot be used; an unusable folder name, with
+`details[0].field = "folder_name"`; an unknown recommendation or an unoffered pointer file) and `422 preview_too_large` (over
+200 KB; not truncated).
+
 ## Uploads
 
 `POST /api/voice/notes` takes `multipart/form-data` (`audio`, `title`, optional `project_id`).

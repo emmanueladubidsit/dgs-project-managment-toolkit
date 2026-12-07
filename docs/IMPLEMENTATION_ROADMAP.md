@@ -19,6 +19,16 @@ Last updated: **5 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 7 December 2026 — ADR 0020 slice 1 (standards adoption: review, recommend, preview; read-only)
+
+- **Built:** `backend/app/services/standards_adoption/` (stack detection, deterministic recommendations, safe text handling, templates for the standards folder, preview with a confirmation token, source validation like local analyses), `backend/app/api/standards.py` (`/api/standards/recommend` and `/api/standards/preview`), and the `/standards` page (`components/standards.tsx`, `lib/standards.ts`, navigation entry). The page states that applying is not available yet. **Nothing is written to a project**: a search of the new service and API finds no write, directory-creation, rename, delete or subprocess call, and tests compare the project folder before and after.
+- **Tests:** `test_standards_adoption.py` (50 test functions) and `test_standards_api.py` (20); frontend `standards.test.tsx`. The implementing agent ended on an API timeout before its final checks and before writing the documentation, so the lead verified afterwards (7 December 2026): `ruff check` and `ruff format` clean; frontend 299 tests passed (22 files), lint and typecheck clean; one full backend session exited 0 with every progress character a dot (3,156 tests counted from the progress output). `make e2e` and a browser check were not run; the running web container does not yet include this page.
+- **Not done:** slice 2 (apply, manifest, undo) and slice 3 (re-review and progress); the recommendation rules have only synthetic test coverage, not real projects.
+
+### 7 December 2026 — ADR 0020 accepted (project standards adoption)
+
+- **Accepted 7 December 2026; slice 1 started:** the owner asked for a feature that reviews a connected project, recommends changes, and after approval creates a purposely named folder holding agent instructions and standards so Claude or another agent can clean up the code tree. `docs/DECISIONS/0020-project-standards-adoption.md` (Status: Proposed) records the design: one new folder only, preview and explicit approval, hash manifest and undo, no git changes, the agent (not the app) performs the restructuring. It amends ADR 0005 with a narrow write exception, so it awaits owner approval; three open questions are listed in the ADR.
+
 ### 7 December 2026 — ADR 0019 increment D (rule quality: labelled corpus and generated rules reference)
 
 - **Built:** a corpus of 160 synthetic repositories (`backend/tests/review_corpus.py`, generated into temporary folders, no third-party code) with positive and negative fixtures for the 66 registered rules; `backend/tests/test_review_corpus.py` measures precision and recall per rule and fails when a gating rule is below 97 %, or a rule has no fixture; `scripts/gen_rules_reference.py` writes the rule tables in `docs/REPO_REVIEW_RULES.md` from the registry (`rules.py` now also holds `META` and `TIER_NOTES`); `make rules-reference`, `make corpus-metrics`, and `--check` inside `make check`.

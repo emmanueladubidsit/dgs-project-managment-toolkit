@@ -319,6 +319,30 @@ The fifth review category reads the agent configuration of a reviewed repository
 - **Visible to the owner, not to the agent's host.** Settings kept outside the repository (user-level or managed) are not seen, so the result says nothing about them. A finding means the repository's files say something, not that an agent was or will be affected.
 - **Heuristics are labelled.** Rules that read prose (injection phrases, "stated but not enforced", "deny contradicts instruction") are signals, always advisory and marked approximate; they will have false positives (for example a security document that quotes an attack phrase) and false negatives (paraphrases, other languages). The unpinned-server and floating-image rules are policy items for the owner to decide on.
 
+## Project standards adoption: preview only (ADR 0020, slice 1)
+
+Slice 1 adds `POST /api/standards/recommend` and `/preview` and the `/standards` page. They **never write into a project
+folder** (slice 2 is the only slice that will, and it is not built): the folder is read through the existing review, nothing is
+stored, and tests compare a hash of the whole folder tree (names, bytes, link targets, modification times, `.git` included)
+before and after both calls.
+
+- **Folder rules** are those of local analyses: resolved real path, symlinks never followed, system and sensitive areas refused with
+  one generic message that does not reveal which paths exist, secret-looking files listed by name and never opened.
+- **Folder name** (the folder slice 2 would create) is one safe path segment: letters, digits, dot, hyphen and underscore only,
+  64 characters at most, no leading dot, no `..`, not a reserved, dependency or secret-looking name, and not already present in
+  the project root in any letter case (a symbolic link of that name counts as present). Hostile names are tested.
+- **Generated text.** Documents come from reviewed templates. Project facts (folder labels, file names) are reduced to one line of
+  printable text, escaped for Markdown or placed in a code span; control, bidirectional and zero-width characters are removed. The
+  generated `check_standards.py` contains no project text. Nothing from the project is executed or interpolated as code.
+- **`review-baseline.json`** holds rule id, severity, category, path and line only: no secret values, code bodies or finding text,
+  at most 1,500 rows and about 100 KB. The whole preview is capped at 200 KB and refused (not truncated) beyond it.
+- **Confirmation token.** HMAC-SHA-256 over source, real folder, folder name, content hash and expiry, using a random secret held in
+  server memory (a restart invalidates tokens). It is short-lived (15 minutes) and slice 2 must verify it; slice 1 only issues it.
+- **Request guard.** Both routes are `POST`, so Host, Origin and `application/json` rules apply with no exemption (tested).
+- **Residual risks.** There is no sign-in, so any program on this computer can call these routes and read the preview; the
+  preview contains locations and rule ids of findings, never contents. A fresh review runs inside the request and can take up to
+  the analyzer's own limits (90 seconds of scanning); there is no queue or rate limit.
+
 ## Request guard (whole API)
 
 Decision of 3 December (owner): the localhost request protections that began on the repository analyzer routes now apply to **every HTTP request** the API serves (all `/api` routes including `/api/health`, and `/docs`). It is one pure-ASGI middleware, `RequestGuardMiddleware` in `backend/app/api/request_guard.py`, added once in `app/main.py` (inside CORS, so refusals to an allowed web origin still carry CORS headers). It is not opt-in per router: a route added tomorrow is covered automatically, and `backend/tests/test_request_guard_app_wide.py` discovers every route from the OpenAPI schema and fails if one is not guarded.

@@ -441,6 +441,29 @@ These are all in the Prototype builder. Nothing is saved until you choose **Keep
   leave. Paste what you copied into **Import feedback pins** under Details > AI; invalid text is refused and each pin can be
   removed before you send.
 
+## 14c. Project standards (preview)
+
+**Project standards** (Knowledge group) reviews a project and shows what a coding agent would be given to bring it up to a
+common standard. In this version it **only reads and previews**; nothing is written to your project.
+
+1. **Choose a project to review**: a project with a connected codebase folder, a registered folder, or a finished local
+   analysis (its stored review is reused). Tick the **agent targets** (Claude Code, other agents) and choose **Run review**.
+   A fresh review can take up to a minute for a large project.
+2. Read the **detected stack** (language, framework, test runner, package manager, lint and format tools) and the
+   **conventions the project already has**. Existing conventions are kept; recommendations are made only for gaps.
+3. **Recommendations** are listed in the order the plan would run them: owner actions, protect behaviour first (tests),
+   tooling and hygiene, then restructuring. Each shows effort (small, medium, large), risk (low, medium, high), the review
+   rules behind it and the step it adds to the plan. Cheap hygiene items are ticked by default; restructuring is not. An
+   **owner action** (for example rotating a leaked secret) is advice only: the plan tells the agent not to do it. Tick or
+   untick as you like.
+4. Choose the **standards folder name** (default `engineering-standards`; it must not already exist in the project) and, if you
+   want them, the optional **pointer files** `CLAUDE.md` and `AGENTS.md` for the project root. A pointer file is offered only
+   when it is absent; one that exists is never changed.
+5. **Preview files** shows every file with its full text and SHA-256: `README.md`, `AGENT_INSTRUCTIONS.md`, `adoption-plan.md`,
+   `target-structure.md`, `code-hygiene.md`, `collaboration.md`, `review-baseline.json` (locations and rule ids only),
+   `check_standards.py` and `manifest.json`. Changing any choice clears the preview.
+6. The **Apply** button is disabled: "Applying is not available yet (slice 2)". Until then, nothing is created.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and
