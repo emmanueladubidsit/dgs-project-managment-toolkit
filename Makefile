@@ -1,5 +1,5 @@
 # Convenience commands. Run from the repository root.
-.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup doctor help approval
+.PHONY: setup db api web web-prod migrate seed seed-projects voice test e2e check backup doctor help approval rules-reference corpus-metrics
 
 setup: db
 	cd backend && [ -f .env ] || cp .env.example .env
@@ -48,6 +48,7 @@ check:
 	cd backend && uv run ruff check app tests && uv run ruff format --check app tests
 	cd frontend && npm run lint && npm run typecheck
 	python3 scripts/check_workspace.py
+	python3 scripts/gen_rules_reference.py --check
 
 backup:
 	mkdir -p backups
@@ -59,6 +60,13 @@ doctor:  ## read-only health check of ports, database, AI key presence, containe
 
 approval:  ## list reasons the working tree needs owner approval (never approves or blocks)
 	python3 scripts/needs_approval.py
+
+rules-reference:  ## regenerate the rule tables in docs/REPO_REVIEW_RULES.md from the rule registry
+	python3 scripts/gen_rules_reference.py
+
+corpus-metrics:  ## re-measure rule precision/recall on the fixture corpus, then regenerate the rule tables
+	cd backend && UPDATE_CORPUS_METRICS=1 uv run pytest tests/test_review_corpus.py -q
+	python3 scripts/gen_rules_reference.py
 
 help:  ## list the commands
 	@grep -hE '^[a-z-]+:.*## ' Makefile | sed 's/:.*## /\t/' | sort

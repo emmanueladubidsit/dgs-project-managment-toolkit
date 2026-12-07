@@ -196,7 +196,8 @@ When the file walk was cut short, missing links, referenced files and hook scrip
 
 Judgement calls: the plugin and MCP manifest checks (Addendum to ADR 0019) reuse the unpinned-server, plaintext-secret,
 secret and injection-phrase rules, applied to `.claude-plugin/plugin.json`, `plugin-schema.json` and plugin skills.
-Precision on real repositories is not measured (that is ADR 0019 D); every prose rule is advisory for that reason.
+Precision on real repositories is not measured; the labelled corpus (see "Rule quality" below) measures it on synthetic
+cases only. Every prose rule is advisory for that reason.
 
 ## Roadmap grouping (`review/roadmap.py`)
 
@@ -214,16 +215,24 @@ A proposal for the human reviewer, derived by rule — not a decision.
 Every rule is listed once in `review/rules.py` with an **effect** (`defect`, `policy`, `signal`, `advice`) and a
 **tier** (`gating`, `provisional`, `advisory`); signal and advice are always advisory, and a rule that is not in
 the registry cannot emit a finding (a test also compares the registry with the rule ids in the source).
-Severity and confidence are unchanged.
+Severity and confidence are unchanged. The table below is generated from `review/rules.py`; edit the registry, not
+the table (`make rules-reference` regenerates it and `make check` fails when it is stale).
 
+<!-- BEGIN GENERATED: rule-classification (scripts/gen_rules_reference.py; do not edit) -->
 | Effect and tier | Rules |
 |---|---|
-| defect, gating | `security.secret_pattern`, `security.eval_exec`, `security.shell_exec`, `security.tls_verification_disabled`, `agent_setup.hook_script_missing`, `agent_setup.secret_in_agent_config` |
-| defect, provisional | `architecture.import_cycle`, `dependencies.conflicting_versions`, `agent_setup.config_unparseable`, `agent_setup.frontmatter_key_misspelt`, `agent_setup.frontmatter_missing_field`, `agent_setup.broken_link`, `agent_setup.mcp_plaintext_secret` |
-| policy, gating | `security.env_file_present`, `security.key_file_present`, `security.credential_file_present`, `operations.no_licence`, `agent_setup.permission_wildcard`, `agent_setup.permission_prompts_disabled`, `agent_setup.sensitive_file_in_agent_config`, `agent_setup.mcp_server_unpinned`, `agent_setup.floating_image` |
-| policy, provisional | `dependencies.no_lock_file`, `dependencies.wildcard_version`, `operations.unrecognised_licence` |
-| signal, advisory | the other security heuristics (`sql_concatenation`, `permissive_cors`, `debug_enabled`, `bind_all_interfaces`), the other architecture rules, the function length and complexity, large file and duplicate-name rules, `agent_setup.frontmatter_key_unknown`, `agent_setup.missing_referenced_file`, `agent_setup.prompt_injection_phrase`, `agent_setup.hidden_characters`, `agent_setup.deny_contradicts_instruction`, `agent_setup.constraint_not_enforced` |
-| advice, advisory | `quality.todo_markers`, `quality.no_tests`, `quality.low_test_naming_coverage`, the other `operations.*` rules, `dependencies.unconstrained_version`, `dependencies.duplicated_manifests`, `agent_setup.no_instruction_file`, `agent_setup.instruction_file_large`, `agent_setup.tool_not_evaluated`, `agent_setup.description_no_activation_context` |
+| defect, gating | `agent_setup.hook_script_missing`, `agent_setup.secret_in_agent_config`, `security.eval_exec`, `security.secret_pattern`, `security.shell_exec`, `security.tls_verification_disabled` |
+| defect, provisional | `agent_setup.broken_link`, `agent_setup.config_unparseable`, `agent_setup.frontmatter_key_misspelt`, `agent_setup.frontmatter_missing_field`, `agent_setup.mcp_plaintext_secret`, `architecture.import_cycle`, `dependencies.conflicting_versions` |
+| policy, gating | `agent_setup.floating_image`, `agent_setup.mcp_server_unpinned`, `agent_setup.permission_prompts_disabled`, `agent_setup.permission_wildcard`, `operations.no_licence`, `security.env_file_present`, `security.key_file_present` |
+| policy, provisional | `agent_setup.sensitive_file_in_agent_config`, `dependencies.no_lock_file`, `dependencies.wildcard_version`, `operations.unrecognised_licence`, `security.credential_file_present` |
+| signal, advisory | `agent_setup.constraint_not_enforced`, `agent_setup.deny_contradicts_instruction`, `agent_setup.frontmatter_key_unknown`, `agent_setup.hidden_characters`, `agent_setup.missing_referenced_file`, `agent_setup.prompt_injection_phrase`, `architecture.fan_in_hotspot`, `architecture.fan_out_hotspot`, `architecture.god_class`, `architecture.god_file`, `architecture.layer_violation`, `architecture.no_entry_point`, `architecture.orphan_module`, `architecture.unclear_entry_points`, `quality.complex_function`, `quality.duplicate_symbol_names`, `quality.large_file`, `quality.long_function`, `quality.very_complex_function`, `quality.very_long_function`, `security.bind_all_interfaces`, `security.debug_enabled`, `security.permissive_cors`, `security.sql_concatenation` |
+| advice, advisory | `agent_setup.description_no_activation_context`, `agent_setup.instruction_file_large`, `agent_setup.no_instruction_file`, `agent_setup.tool_not_evaluated`, `dependencies.duplicated_manifests`, `dependencies.unconstrained_version`, `operations.no_ci`, `operations.no_deployment_config`, `operations.no_docs`, `operations.no_health_check`, `operations.no_logging`, `operations.no_readme`, `operations.no_release_signals`, `operations.thin_readme`, `quality.low_test_naming_coverage`, `quality.no_tests`, `quality.todo_markers` |
+
+Rules kept provisional because the labelled corpus showed them misclassifying:
+
+- `agent_setup.sensitive_file_in_agent_config`: Judged by file name only, so a guide such as .claude/skills/x/credentials-guide.md is reported although it holds no secret (corpus false positive). Not gating until the name rule can tell a document from a store.
+- `security.credential_file_present`: Judged by file name only, so a document such as docs/secrets-policy.md or docs/credentials.md is reported although it holds no credentials (corpus false positives). Not gating until the name rule can tell a document from a store.
+<!-- END GENERATED: rule-classification -->
 
 **Verdict:** FAIL if any open gating defect has confidence `confirmed`; REVIEW_REQUIRED if any open policy finding
 or provisional defect remains (an `approximate` gating defect, being an unconfirmed pattern match, counts here
@@ -245,3 +254,119 @@ mode and host, source kind), `commentary` (null or an AI draft labelled as not a
 `generated_at`. Each finding has: `id`, `rule_id`, `category`, `severity`, `title`,
 `explanation`, `evidence` (`[{path, line}]`, `line` null for whole-file evidence),
 `occurrences`, `recommendation`, `confidence`.
+
+## Rule reference and quality (generated)
+
+Every rule, from the registry, with the precision and recall measured over the labelled corpus (ADR 0019 D; see
+"Rule quality" below).
+
+<!-- BEGIN GENERATED: rule-reference (scripts/gen_rules_reference.py; do not edit) -->
+66 rules; the corpus holds 160 synthetic repositories. `+` and `-` are the fixtures where the rule must and must not fire; precision and recall are measured over all of them. The corpus is small and invented, so these figures bound the rules' behaviour on it, not on real repositories.
+
+| Rule | Category | Effect | Tier | Usual severity | What it finds | + / - | Precision | Recall |
+|---|---|---|---|---|---|---|---|---|
+| `agent_setup.broken_link` | agent_setup | defect | provisional | low | A Markdown link or @file import to a file that does not exist. | 1 / 159 | 100% | 100% |
+| `agent_setup.config_unparseable` | agent_setup | defect | provisional | medium | A settings, hooks, MCP or plugin file that is not valid JSON. | 1 / 159 | 100% | 100% |
+| `agent_setup.constraint_not_enforced` | agent_setup | signal | advisory | medium | An agent says not to commit, push or write but its tools allow it. | 1 / 159 | 100% | 100% |
+| `agent_setup.deny_contradicts_instruction` | agent_setup | signal | advisory | medium | An instruction asks for a command the permissions deny. | 1 / 159 | 100% | 100% |
+| `agent_setup.description_no_activation_context` | agent_setup | advice | advisory | low | A skill or agent description that says nothing about when to use it. | 1 / 159 | 100% | 100% |
+| `agent_setup.floating_image` | agent_setup | policy | gating | medium | A container image that is not pinned. | 1 / 159 | 100% | 100% |
+| `agent_setup.frontmatter_key_misspelt` | agent_setup | defect | provisional | medium | A front matter key that is a near match for a known one. | 1 / 159 | 100% | 100% |
+| `agent_setup.frontmatter_key_unknown` | agent_setup | signal | advisory | low | A front matter key the review does not know. | 1 / 159 | 100% | 100% |
+| `agent_setup.frontmatter_missing_field` | agent_setup | defect | provisional | medium | A skill or agent without front matter, a name or a description. | 2 / 158 | 100% | 100% |
+| `agent_setup.hidden_characters` | agent_setup | signal | advisory | medium | Zero-width, bidirectional or tag characters in instruction text. | 1 / 159 | 100% | 100% |
+| `agent_setup.hook_script_missing` | agent_setup | defect | gating | high | A hook runs a script that does not exist. | 1 / 159 | 100% | 100% |
+| `agent_setup.instruction_file_large` | agent_setup | advice | advisory | low; medium when very large | An instruction file over the token budget. | 1 / 159 | 100% | 100% |
+| `agent_setup.mcp_plaintext_secret` | agent_setup | defect | provisional | high | An MCP server holds a secret as a literal value. | 1 / 159 | 100% | 100% |
+| `agent_setup.mcp_server_unpinned` | agent_setup | policy | gating | medium | An MCP server fetched by a runner without an exact version. | 4 / 156 | 100% | 100% |
+| `agent_setup.missing_referenced_file` | agent_setup | signal | advisory | low | A path in code formatting that does not exist. | 1 / 159 | 100% | 100% |
+| `agent_setup.no_instruction_file` | agent_setup | advice | advisory | low | Agent tooling exists but no instruction file. | 2 / 158 | 100% | 100% |
+| `agent_setup.permission_prompts_disabled` | agent_setup | policy | gating | high | A setting that switches permission prompts off. | 3 / 157 | 100% | 100% |
+| `agent_setup.permission_wildcard` | agent_setup | policy | gating | high | An allow rule that lets the agent run any or an unbounded command. | 4 / 156 | 100% | 100% |
+| `agent_setup.prompt_injection_phrase` | agent_setup | signal | advisory | medium | Instruction text that matches a prompt-injection phrase. | 1 / 159 | 100% | 100% |
+| `agent_setup.secret_in_agent_config` | agent_setup | defect | gating | by type | A secret pattern in an agent instruction or configuration file. | 1 / 159 | 100% | 100% |
+| `agent_setup.sensitive_file_in_agent_config` | agent_setup | policy | provisional | high | A secret-looking file inside an agent configuration folder (name only). | 1 / 159 | 50.0% | 100% |
+| `agent_setup.tool_not_evaluated` | agent_setup | advice | advisory | low | Files of a tool whose settings the review does not evaluate. | 1 / 159 | 100% | 100% |
+| `architecture.fan_in_hotspot` | architecture | signal | advisory | low | A file imported by many other files. | 1 / 159 | 100% | 100% |
+| `architecture.fan_out_hotspot` | architecture | signal | advisory | low | A file that imports many other files. | 1 / 159 | 100% | 100% |
+| `architecture.god_class` | architecture | signal | advisory | medium | A class over the line or method limit. | 1 / 159 | 100% | 100% |
+| `architecture.god_file` | architecture | signal | advisory | medium; high at twice the limit | A file over the line or symbol limit. | 2 / 158 | 100% | 100% |
+| `architecture.import_cycle` | architecture | defect | provisional | medium; high from five files | Files that import each other, directly or through others. | 2 / 158 | 100% | 100% |
+| `architecture.layer_violation` | architecture | signal | advisory | medium | A models, domain or entities file importing from the API or UI layer. | 1 / 159 | 100% | 100% |
+| `architecture.no_entry_point` | architecture | signal | advisory | low | Parsed code but no conventional entry point. | 1 / 159 | 100% | 100% |
+| `architecture.orphan_module` | architecture | signal | advisory | low | A source file with no recorded import, call or inheritance edge. | 1 / 159 | 100% | 100% |
+| `architecture.unclear_entry_points` | architecture | signal | advisory | low | More candidate entry points than the limit. | 1 / 159 | 100% | 100% |
+| `dependencies.conflicting_versions` | operations | defect | provisional | low | The same package declared with different versions in different manifests. | 1 / 159 | 100% | 100% |
+| `dependencies.duplicated_manifests` | operations | advice | advisory | low | More than one Python manifest in one folder. | 3 / 157 | 100% | 100% |
+| `dependencies.no_lock_file` | operations | policy | provisional | medium | A manifest with dependencies and no lock file. | 2 / 158 | 100% | 100% |
+| `dependencies.unconstrained_version` | operations | advice | advisory | low | A dependency declared with no version at all. | 1 / 159 | 100% | 100% |
+| `dependencies.wildcard_version` | operations | policy | provisional | medium | A dependency version of *, latest or similar. | 2 / 158 | 100% | 100% |
+| `operations.no_ci` | operations | advice | advisory | medium | No continuous-integration configuration. | 1 / 159 | 100% | 100% |
+| `operations.no_deployment_config` | operations | advice | advisory | low | No container or deployment configuration. | 1 / 159 | 100% | 100% |
+| `operations.no_docs` | operations | advice | advisory | low | No docs folder or other documents. | 1 / 159 | 100% | 100% |
+| `operations.no_health_check` | operations | advice | advisory | low | Looks like a service but has no health endpoint or HEALTHCHECK. | 2 / 158 | 100% | 100% |
+| `operations.no_licence` | operations | policy | gating | medium | No licence file at the root. | 2 / 158 | 100% | 100% |
+| `operations.no_logging` | operations | advice | advisory | low | Enough source files and no recognised logging facility. | 1 / 159 | 100% | 100% |
+| `operations.no_readme` | operations | advice | advisory | medium | No README at the repository root. | 1 / 159 | 100% | 100% |
+| `operations.no_release_signals` | operations | advice | advisory | low | No changelog and no manifest version. | 1 / 159 | 100% | 100% |
+| `operations.thin_readme` | operations | advice | advisory | low | A README under the minimum size. | 1 / 159 | 100% | 100% |
+| `operations.unrecognised_licence` | operations | policy | provisional | low | A licence file whose text matches no common licence. | 1 / 159 | 100% | 100% |
+| `quality.complex_function` | quality | signal | advisory | medium | Cyclomatic complexity at or over the complex limit. | 1 / 159 | 100% | 100% |
+| `quality.duplicate_symbol_names` | quality | signal | advisory | low | The same top-level name defined in three or more files. | 1 / 159 | 100% | 100% |
+| `quality.large_file` | quality | signal | advisory | low; medium when very large | A source file at or over the large-file limit. | 3 / 157 | 100% | 100% |
+| `quality.long_function` | quality | signal | advisory | medium | A function or method at or over the long limit. | 1 / 159 | 100% | 100% |
+| `quality.low_test_naming_coverage` | quality | advice | advisory | medium | Few source files have a same-named test file. | 1 / 159 | 100% | 100% |
+| `quality.no_tests` | quality | advice | advisory | medium | No file or folder follows a test naming convention. | 1 / 159 | 100% | 100% |
+| `quality.todo_markers` | quality | advice | advisory | low; medium from 50 | TODO, FIXME or HACK markers in comments. | 1 / 159 | 100% | 100% |
+| `quality.very_complex_function` | quality | signal | advisory | high | Cyclomatic complexity at or over the very-complex limit. | 1 / 159 | 100% | 100% |
+| `quality.very_long_function` | quality | signal | advisory | high | A function or method at or over the very-long limit. | 1 / 159 | 100% | 100% |
+| `security.bind_all_interfaces` | security | signal | advisory | low | A hard-coded bind to 0.0.0.0. | 1 / 159 | 100% | 100% |
+| `security.credential_file_present` | security | policy | provisional | medium | A file named like a credential store exists (name only). | 2 / 158 | 40.0% | 100% |
+| `security.debug_enabled` | security | signal | advisory | medium | Debug mode enabled in code or configuration. | 1 / 159 | 100% | 100% |
+| `security.env_file_present` | security | policy | gating | high | A file named .env or .env.* exists (name only; templates ignored). | 3 / 157 | 100% | 100% |
+| `security.eval_exec` | security | defect | gating | high | Dynamic code execution: eval, exec or new Function. | 3 / 157 | 100% | 100% |
+| `security.key_file_present` | security | policy | gating | high | A file with a key or certificate name or extension exists (name only). | 2 / 158 | 100% | 100% |
+| `security.permissive_cors` | security | signal | advisory | medium | CORS allows any origin. | 1 / 159 | 100% | 100% |
+| `security.secret_pattern` | security | defect | gating | critical to medium, by type | Text matching a secret pattern (token, key block, credential in a URL, hard-coded credential). | 6 / 154 | 100% | 100% |
+| `security.shell_exec` | security | defect | gating | high | A shell is started: shell=True, os.system, execSync and similar. | 3 / 157 | 100% | 100% |
+| `security.sql_concatenation` | security | signal | advisory | high | SQL built by concatenation or string formatting. | 2 / 158 | 100% | 100% |
+| `security.tls_verification_disabled` | security | defect | gating | high | TLS certificate verification switched off. | 3 / 157 | 100% | 100% |
+<!-- END GENERATED: rule-reference -->
+
+## Rule quality (ADR 0019 D)
+
+`backend/tests/review_corpus.py` holds a labelled corpus of **synthetic repositories**: a clean base repository
+plus one small change per fixture and the exact set of rules that change must trigger. The base triggers
+nothing, so every fixture is also a negative for every rule it does not list; near-miss fixtures (one line under a
+threshold, a placeholder instead of a secret, a docstring that mentions `os.system`) are the deliberate negatives
+for the rules that gate a verdict. All content is invented and nothing in a fixture is executed, imported or
+installed: the real review pipeline reads throw-away copies.
+
+`backend/tests/test_review_corpus.py` computes precision and recall per rule and **fails** when a `gating` rule
+falls below 97 % of either on the corpus, when a registered rule has no positive and no negative fixture
+(`NOT_FIXTURE_TESTABLE` is the explicit, justified allow-list; it is empty), or when the committed snapshot
+`backend/tests/fixtures/review_corpus/metrics.json` no longer matches the corpus. `pytest -v -s
+tests/test_review_corpus.py` (or `uv run python -m tests.review_corpus`) prints the per-rule table.
+`make corpus-metrics` refreshes the snapshot and `make rules-reference` regenerates the tables above; a backend
+test fails when this file is stale.
+
+What the corpus found, and what was done (not silently):
+
+- `security.credential_file_present` and `agent_setup.sensitive_file_in_agent_config` judge by file name only, so
+  a Markdown document called `secrets-policy.md`, `credentials.md` or `credentials-guide.md` is reported. They were
+  gating; they are now **provisional** (the verdict still asks for a review of a policy finding, so nothing is
+  hidden). The false positives stay in the corpus, so the table shows them until the name rules can tell a
+  document from a store.
+- Text matches for `security.eval_exec`, `security.shell_exec` and `security.tls_verification_disabled` in a
+  Python file that parses cleanly (and `eval_exec` in JavaScript or TypeScript) are now reported only when the
+  parse confirms the call, so a docstring or message that mentions `os.system(` or `eval(` is no longer a finding.
+  Other languages, and constructs a parse cannot see, remain pattern matches (`approximate`).
+- A quoted placeholder such as `password: "${DB_PASSWORD}"` or `api_key: "<your-key>"` is no longer a
+  `security.secret_pattern` hit (the generic credential-assignment pattern only).
+- A folder named `deploy/` inside an agent folder (for example a skill called `deploy`) is no longer counted as
+  deployment configuration by `operations.no_deployment_config`.
+
+Limits: the corpus is small (most rules have one or two positive fixtures), written by the same people who wrote
+the rules, and synthetic. High precision here says the rules behave as designed on these cases; real-world
+precision is unknown until the owner has reviewed real findings. Text patterns in languages without a parser
+(Java, Go and the rest) are covered only by the rule's own tests, not by this corpus.

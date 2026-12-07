@@ -32,6 +32,8 @@ Then open **http://localhost:3010**.
 | `make check` | Lint, type-check, and the workspace self-check (`scripts/check_workspace.py`) |
 | `make doctor` | Read-only health check: ports, migrations, AI key presence, containers, backups |
 | `make approval` | List reasons the current changes need owner approval (reports only) |
+| `make rules-reference` | Regenerate the rule tables in `docs/REPO_REVIEW_RULES.md` from the rule registry (`make check` fails if they are stale) |
+| `make corpus-metrics` | Re-measure rule precision and recall on the synthetic fixture corpus, then regenerate the tables |
 | `make help` | List the commands |
 | `make backup` | Write a database backup to `backups/` |
 

@@ -5,6 +5,7 @@ import re
 from pathlib import PurePosixPath
 
 from app.services.repo_analyzer.review import thresholds as T
+from app.services.repo_analyzer.review.agent_graph import AGENT_DIRS
 from app.services.repo_analyzer.review.model import Context, finding, is_test_path
 
 CATEGORY = "operations"
@@ -23,7 +24,9 @@ def deployment_files(ctx: Context) -> list[str]:
         p = PurePosixPath(rel)
         if p.name.lower() in DEPLOY_NAMES or p.suffix == ".tf":
             out.append(rel)
-        elif any(part.lower() in DEPLOY_DIRS for part in p.parts[:-1]):
+        elif any(part.lower() in DEPLOY_DIRS for part in p.parts[:-1]) and not (
+            set(p.parts[:-1]) & AGENT_DIRS
+        ):  # a skill named "deploy" under .claude/ is agent setup, not deployment configuration
             out.append(rel)
     return sorted(set(out))
 

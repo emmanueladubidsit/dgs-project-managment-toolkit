@@ -225,7 +225,7 @@ def test_risky_constructs_report_locations_and_confidence(analysed):
         assert rules[rule]["confidence"] == "approximate"
 
 
-def test_pattern_only_matches_are_approximate_and_comments_are_ignored():
+def test_pattern_matches_a_clean_parse_does_not_confirm_are_dropped_and_comments_ignored():
     src = (
         b"x = 'eval(code)'\n"
         b"# eval(ignored)\n"
@@ -234,8 +234,14 @@ def test_pattern_only_matches_are_approximate_and_comments_are_ignored():
         b"re.compile('a').exec(s)\n"
     )
     scan = scan_mod.scan_text("app/x.py", ".py", src)
-    assert scan.risky["security.eval_exec"] == [(1, "approximate")]  # in a string: not a call
+    assert "security.eval_exec" not in scan.risky  # in a string, not a call: the parse decides (D)
     assert scan.risky["security.tls_verification_disabled"] == [(3, "confirmed")]
+
+
+def test_matches_stay_approximate_when_the_file_does_not_parse_cleanly():
+    broken = b"def broken(:\n    eval(code)\n"
+    scan = scan_mod.scan_text("app/x.py", ".py", broken)
+    assert scan.risky["security.eval_exec"] == [(2, "approximate")]
 
 
 def test_javascript_and_go_constructs():

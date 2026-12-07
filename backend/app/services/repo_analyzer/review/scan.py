@@ -3,6 +3,7 @@ locations, risky-construct locations, logging and health-check indicators. Nothi
 stored except line numbers and rule identifiers. Files are only read, never executed."""
 
 import bisect
+import re
 import time
 from pathlib import Path
 
@@ -20,6 +21,13 @@ SKIP_NAMES = {
     "composer.lock", "gemfile.lock", "go.sum", "pipfile.lock",
 }  # fmt: skip
 CONFIRM_EXT = {".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"}
+# Where a clean parse decides (ADR 0019 D): every pattern of the rule is also a construct the parse
+# can see, so a text match the parse does not confirm (a docstring or a message string) is not
+# reported. Other languages, and constructs the parse cannot see, stay pattern matches.
+PARSE_DECIDES = {
+    ".py": {"eval_exec", "shell", "tls"},
+    **dict.fromkeys((".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx"), {"eval_exec"}),
+}
 
 
 def wanted(rel: str) -> bool:
@@ -54,6 +62,10 @@ def _confirmed_python(root) -> dict[str, set[int]]:
                 out["shell"].add(line)
             elif name == "verify" and value == "False":
                 out["tls"].add(line)
+        elif n.type == "attribute":
+            dotted = A.text(n)
+            if dotted == "ssl._create_unverified_context" or dotted.endswith(".CERT_NONE"):
+                out["tls"].add(line)
     return out
 
 
@@ -81,8 +93,8 @@ def confirmed_lines(ext: str, data: bytes) -> dict[str, set[int]]:
     if grammar is None or ext not in CONFIRM_EXT:
         return {}
     tree = parse_source(grammar[1], data)
-    if tree is None:
-        return {}
+    if tree is None or tree.root_node.has_error:
+        return {}  # an unparseable file keeps its pattern matches as approximate
     try:
         if grammar[0] == "python":
             return _confirmed_python(tree.root_node)
@@ -102,6 +114,16 @@ def _line_starts(text: str) -> list[int]:
     return starts
 
 
+PLACEHOLDER_STARTS = ("${", "$(", "{{", "<", "%(", "{%")
+
+
+def _placeholder(match: str) -> bool:
+    """`password: "${DB_PASSWORD}"` and `api_key: "<your-key>"` name where a value goes; they are
+    not a value."""
+    value = re.split(r"[=:]", match, maxsplit=1)[-1].strip().lstrip("\"'").strip()
+    return value.startswith(PLACEHOLDER_STARTS)
+
+
 def _secret_hits(text: str) -> list[tuple[int, str, str, str]]:
     """(line, label, severity, confidence) per secret-like match. Bounded: at most
     T.SCAN_MAX_SECRET_HITS matches per file and a per-file time budget checked between
@@ -115,8 +137,10 @@ def _secret_hits(text: str) -> list[tuple[int, str, str, str]]:
         if seen >= T.SCAN_MAX_SECRET_HITS or time.monotonic() > deadline:
             break
         for m in pat.finditer(text):
-            if idx == P.GENERIC_ASSIGNMENT and not any(q in m.group(0) for q in "\"'"):
-                continue  # `token = settings.token` is not a literal value
+            if idx == P.GENERIC_ASSIGNMENT and (
+                not any(q in m.group(0) for q in "\"'") or _placeholder(m.group(0))
+            ):
+                continue  # `token = settings.token` is not a literal value; nor is a placeholder
             line = bisect.bisect_right(starts, m.start())
             label, severity, confidence = P.secret_kind(idx)
             per_line.setdefault(line, []).append((idx, label, severity, confidence))
@@ -167,8 +191,11 @@ def scan_text(rel: str, ext: str, data: bytes) -> FileScan:
     if any(r.confirm_key and r.rule_id in pending for r in P.RISKY_RULES):
         confirmed = confirmed_lines(ext, data)
     for rule in P.RISKY_RULES:
+        decided = bool(confirmed) and rule.confirm_key in PARSE_DECIDES.get(ext, ())
         for number in pending.get(rule.rule_id, []):
             sure = bool(rule.confirm_key) and number in confirmed.get(rule.confirm_key, set())
+            if decided and not sure:
+                continue
             scan.risky.setdefault(rule.rule_id, []).append(
                 (number, "confirmed" if sure else "approximate")
             )

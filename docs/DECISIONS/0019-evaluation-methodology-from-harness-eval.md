@@ -1,7 +1,7 @@
 # ADR 0019 — Evaluation methodology adopted from harness-eval
 
 - **Status:** Accepted · 5 December 2026 · owner chose adoptions A, B, C and D and approved one throwaway run of the tool
-- **Implementation:** Increments C, A and B implemented 5 December 2026 (awaiting owner acceptance); D not started
+- **Implementation:** Increments C, A, B and D implemented 5–7 December 2026 (awaiting owner acceptance)
 - **Builds on:** ADR 0013–0015 (analyzer, code map, local review), ADR 0012 (layered Claude configuration)
 - **Numbering:** 0018 stays reserved for PDF and PowerPoint output (ADR 0017).
 
