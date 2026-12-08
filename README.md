@@ -109,11 +109,14 @@ Then open **http://localhost:3010**.
   `.editorconfig`, pinned dependencies, splitting large files, standard layout and owner-only security advice), and previews the
   `engineering-standards` folder a coding agent would follow. It never writes into a project in this slice
   ([ADR 0020](docs/DECISIONS/0020-project-standards-adoption.md)). No migration.
-- **AI governance reference library** *(slice 1 implemented; awaiting owner acceptance; slices 2 and 3 not started)* — fifteen
+- **AI governance reference library and AI use register** *(slices 1 and 2 implemented; awaiting owner acceptance; slice 3 not started)* — fifteen
   short summaries, in our own words and with attribution (CC BY 4.0), of chapters of a public AI governance playbook, each with a
   "Use it here" note; search, group and level filters, a contents list with an "N of M entries" counter, a Credits page, and
   section-only Theme (default or high contrast) and Density options. Read-only, no network, no migration, no new dependency
   ([ADR 0022](docs/DECISIONS/0022-ai-governance-register-and-reference-library.md)). Figtree self-hosting is pending.
+  The **AI use register** (`/ai-governance/register`) records each AI use, scores ten criticality dimensions (1 to 5, with
+  evidence labels and reasons), shows a tier only when all ten are scored, tracks guardrails and override controls, and keeps an
+  append-only history of decisions. It is advisory and enforces nothing; the tier bands come from a UK public-sector playbook.
 - **Image to prompt** *(backend implemented; interface in progress, awaiting owner acceptance)* — drop
   or paste an image, read its text locally (bundled OCR, no network) or with your AI service's vision
   (opt-in, confirmed if remote), add your thoughts and build a prompt from a template. Nothing is

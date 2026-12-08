@@ -480,6 +480,21 @@ It is not official guidance, and its scoring bands come from a UK public-sector 
 
 Nothing is fetched while you read; the text is stored in the app. The playbook's font (Figtree) is not used yet.
 
+## 14e. AI use register
+
+**AI governance > AI use register** (`/ai-governance/register`) is where you record each AI use (for example "Claude Code on project X") and decide how closely it should be overseen. It is **advisory**: it records your judgements and enforces nothing in the AI features it describes. The tier bands come from a UK public-sector playbook; they are a starting point, not a standard for your organisation.
+
+1. **Add an AI use:** choose **New AI use**, or **Start from a workspace template** to see drafts for this workspace's own AI features. A template is **not saved** until you choose **Keep**; it arrives unscored, so no tier is assumed.
+2. **Score it:** open the AI use. Choose a **capability class** (the help text explains each) and an **autonomy level** (six levels, each with the named human role; the scale is this workspace's own, inspired by the playbook). Then score each of the ten **dimensions** from 1 to 5: the guide for the selected score is shown. For each, pick an **evidence label** and write a **reason**. The counter says, for example, "6 of 10 dimensions scored".
+3. **Read the result:** the total and tier appear only when all ten are scored; until then it says "Incomplete: N to score". The result lists what drives the score (highest first), the **required controls and review** for that tier, and how many scores have **weak evidence** (labelled Unresolved or with no reason). Tiers are shown as an icon and words, never colour alone: Low (10 to 20), Moderate (21 to 30), High (31 to 40), Very high (41 to 50).
+4. **Guardrails and override controls** are checklists ("3 of 7 in place"). Tick what is genuinely in place.
+5. **Save assessment** to keep your changes. Until you save, the page says "Unsaved changes" and the browser warns before you leave. Links beside capability class, criticality and autonomy open the matching reference library entry.
+6. **Record a decision** (Approve, Approve with conditions, Pilot, Restrict, Extend or Stop) with a reason; conditions are required for Approve with conditions and Restrict; the review date must be after the decision date. Each decision keeps the tier and score at that moment. The history is **permanent: decisions are never edited or deleted**. Until all ten dimensions are scored, only Pilot or Stop can be recorded. Decisions record the saved assessment, so save first.
+7. **Summary strip** on the register: counts by tier (including Incomplete), AI uses without a decision, overdue reviews and weak-evidence totals.
+8. **Delete AI use** asks for confirmation and states that its decision history is deleted too. This cannot be undone.
+
+Do not paste prompts, code or secrets into the description or reasons.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

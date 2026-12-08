@@ -3,6 +3,7 @@
 // nothing is fetched. Entries use native <details> so they stay readable without JavaScript where feasible.
 import { ExternalLink, ListTree } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { PageHeader, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
@@ -58,11 +59,18 @@ function readRaw(): string | null {
   try { return window.localStorage.getItem(STORAGE_KEY) ?? memoryRaw; } catch { return memoryRaw; }
 }
 
+const SECTION_LINKS = [
+  { href: "/ai-governance", label: "Reference library" },
+  { href: "/ai-governance/register", label: "AI use register" },
+  { href: "/ai-governance/credits", label: "Credits and licences" },
+] as const;
+
 /** Wrapper for the whole section: carries the data attributes the CSS reads and the display options control. */
 export function AiGovernanceShell({ children }: { children: ReactNode }) {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
   const options = useMemo(() => parseOptions(raw), [raw]);
   const uid = useId();
+  const pathname = usePathname();
   const update = (next: DisplayOptions) => {
     if (!saveOptions(next)) memoryRaw = JSON.stringify(next);
     listeners.forEach((l) => l());
@@ -75,8 +83,10 @@ export function AiGovernanceShell({ children }: { children: ReactNode }) {
         <p className="text-xs text-muted-foreground">These options apply to the AI governance pages only and are remembered in this browser.</p>
       </aside>
       <nav aria-label="AI governance pages" className="mb-4 flex gap-4 text-sm">
-        <Link href="/ai-governance" className="underline underline-offset-2">Reference library</Link>
-        <Link href="/ai-governance/credits" className="underline underline-offset-2">Credits and licences</Link>
+        {SECTION_LINKS.map((l) => {
+          const current = l.href === "/ai-governance" ? pathname === l.href : !!pathname?.startsWith(l.href);
+          return <Link key={l.href} href={l.href} aria-current={current ? "page" : undefined} className={`underline underline-offset-2 ${current ? "font-semibold" : ""}`}>{l.label}</Link>;
+        })}
       </nav>
       {children}
     </div>
