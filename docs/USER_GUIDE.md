@@ -464,6 +464,22 @@ common standard. In this version it **only reads and previews**; nothing is writ
    `check_standards.py` and `manifest.json`. Changing any choice clears the preview.
 6. The **Apply** button is disabled: "Applying is not available yet (slice 2)". Until then, nothing is created.
 
+## 14d. AI governance reference library
+
+**AI governance** (Knowledge group) is a read-only library of short summaries of chapters from a public AI governance playbook
+(by cyberdudeuk, CC BY 4.0). The summaries are written in our own words; each has a **Use it here** note about this workspace.
+It is not official guidance, and its scoring bands come from a UK public-sector playbook, not a standard for your organisation.
+
+1. **Find an entry:** type words in **Search** (every word must appear), choose a **Group** or **Level**, or use **Clear filters**.
+   The counter says, for example, "3 of 15 entries".
+2. **Read it:** open an entry, or use **Expand all** and **Collapse all**. The **Contents** list jumps to an entry and opens it.
+   Entries marked **Illustrative** or **Playbook grade: Proposed** say so in words.
+3. **Display options** (Theme: Default or High contrast; Density: Standard or Comfortable) change only the AI governance pages and
+   are remembered in this browser. High contrast uses black on white with a thicker focus ring.
+4. **Credits and licences** lists the source, licences, what was and was not adopted, and how the owner updates the library.
+
+Nothing is fetched while you read; the text is stored in the app. The playbook's font (Figtree) is not used yet.
+
 ## 15. Administration
 
 **Administration** shows health, database version and size, record counts, backup commands and

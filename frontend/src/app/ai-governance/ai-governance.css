@@ -1,0 +1,57 @@
+/* AI governance section only (ADR 0022). Everything is scoped to .ag-root; no global style is changed.
+   The high-contrast hex values mirror HIGH_CONTRAST_TOKENS in src/content/ai-governance/options.ts (a test compares them).
+   No font is loaded here: the section uses the app's existing font stack (self-hosted Figtree is a pending asset step). */
+
+.ag-root {
+  --ag-leading: 1.55;
+  --ag-gap: 0.75rem;
+  --ag-text: 0.9375rem;
+  --ag-target: 2.25rem;
+}
+.ag-root[data-ag-density="comfortable"] {
+  --ag-leading: 1.8;
+  --ag-gap: 1.25rem;
+  --ag-text: 1.0625rem;
+  --ag-target: 2.75rem;
+}
+.ag-root .ag-prose { font-size: var(--ag-text); line-height: var(--ag-leading); }
+.ag-root .ag-stack > * + * { margin-top: var(--ag-gap); }
+.ag-root .ag-target { min-height: var(--ag-target); }
+
+/* High contrast: re-point the shadcn tokens inside this section only. */
+.ag-root[data-ag-theme="high-contrast"] {
+  color-scheme: light;
+  --background: #ffffff;
+  --foreground: #000000;
+  --card: #ffffff;
+  --card-foreground: #000000;
+  --popover: #ffffff;
+  --popover-foreground: #000000;
+  --muted: #f0f0f0;
+  --muted-foreground: #262626;
+  --accent: #f0f0f0;
+  --accent-foreground: #000000;
+  --border: #595959;
+  --input: #595959;
+  --primary: #003078;
+  --primary-foreground: #ffffff;
+  --ring: #003078;
+  --focus: #003078;
+  background: #ffffff;
+  color: #000000;
+  border-radius: 0.75rem;
+  padding: 1rem;
+}
+.ag-root[data-ag-theme="high-contrast"] a { color: #003078; text-decoration: underline; text-underline-offset: 3px; }
+.ag-root[data-ag-theme="high-contrast"] .ag-card { border-width: 2px; }
+
+/* Stronger visible focus: 3px ring plus a halo so it shows on any background. */
+.ag-root :focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px var(--background);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-root, .ag-root * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

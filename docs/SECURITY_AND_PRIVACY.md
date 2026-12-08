@@ -319,6 +319,13 @@ The fifth review category reads the agent configuration of a reviewed repository
 - **Visible to the owner, not to the agent's host.** Settings kept outside the repository (user-level or managed) are not seen, so the result says nothing about them. A finding means the repository's files say something, not that an agent was or will be affected.
 - **Heuristics are labelled.** Rules that read prose (injection phrases, "stated but not enforced", "deny contradicts instruction") are signals, always advisory and marked approximate; they will have false positives (for example a security document that quotes an attack phrase) and false negatives (paraphrases, other languages). The unpinned-server and floating-image rules are policy items for the owner to decide on.
 
+## AI governance reference library (ADR 0022, slice 1)
+
+- **No network and no storage of personal data.** The library is typed data compiled into the front end. Nothing is fetched when a page is read; no font, image or script is loaded from outside. The only links are ordinary outbound links to the source site (`rel="noopener noreferrer"`, opened in a new tab and announced as such), followed only if the reader chooses.
+- **Only a display preference is stored,** in the browser's `localStorage` (theme and density; wrapped in try/catch and validated on read). It is never sent to the server.
+- **Attribution and licence.** Entries are summaries in our own words of CC BY 4.0 text, each carrying an attribution line, source, version and date read; a test flags any 12-word run shared with the source when the source text is present. Licences of the listed related projects are not stated here, only pointed to. The library says it is not official guidance. No API, route handler or migration was added.
+- **Residual:** the high-contrast theme re-points design tokens inside the section only; it has not been checked in a real browser or with a screen reader.
+
 ## Project standards adoption (ADR 0020, slices 1 and 2)
 
 Slice 1 adds `POST /api/standards/recommend` and `/preview` and the `/standards` page. They **never write into a project

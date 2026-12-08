@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-Last updated: **5 December 2026**. Update this file at the end of every working session.
+Last updated: **8 December 2026**. Update this file at the end of every working session.
 
 | Phase | Scope | Status |
 | --- | --- | --- |
@@ -18,6 +18,13 @@ Last updated: **5 December 2026**. Update this file at the end of every working 
 | Post-MVP | Repository analyzer, code map and local review (ADRs 0013–0015) | Implemented — awaiting owner acceptance (uncommitted; migrations 0007–0010 applied to the real database on 3 December 2026; checked in a headless browser, not yet accepted) |
 
 ## Session log
+
+### 8 December 2026 — ADR 0022 slice 1 (AI governance reference library, Credits, section options)
+
+- **Built (front end only; no backend, migration or dependency):** `frontend/src/content/ai-governance/` (`types.ts`, `entries.ts`, `library.ts`, `options.ts`), `frontend/src/components/ai-governance.tsx`, pages `/ai-governance` and `/ai-governance/credits` with a layout and a scoped stylesheet (`app/ai-governance/ai-governance.css`), and an "AI governance" entry in the Knowledge navigation group. Fifteen entries (14 playbook chapters and a directory of related public projects), each a summary in our own words with attribution, source, licence, version and date read; search, group and level filters, contents list, "N of M entries" counter, expand and collapse; Theme (default or high contrast) and Density (standard or comfortable) options for this section only, remembered in `localStorage`; stronger 3px focus ring and reduced-motion handling inside the section.
+- **Tests:** 41 new frontend tests (`content.test.ts`, `ai-governance.test.tsx`). Full frontend suite: 340 passed in 24 files. `npm run lint` and `npm run typecheck` clean; `make check` clean (ruff, lint, typecheck, workspace check, rules reference). Backend not touched and not run.
+- **Judgement calls:** two playbook chapters (oversight controls, verifying AI-assisted work) came through the text extract nearly empty, so their entries describe only what was available and say so; the high-contrast theme is always light (it sets `color-scheme: light` inside the section); the directory entry lists projects and links to the launchpad only, with no licences stated.
+- **Not done / unverified:** not viewed in a browser (no visual or screen-reader check, no `next build`); contrast is computed from the tokens, not measured on the rendered page; Figtree is not downloaded (pending asset step); the no-verbatim test needs `/tmp/study_text` and is skipped otherwise; slices 2 and 3 not started; not committed.
 
 ### 8 December 2026 — ADR 0022 accepted (AI governance register and reference library)
 
