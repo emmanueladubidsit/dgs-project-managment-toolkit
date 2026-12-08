@@ -156,10 +156,12 @@ def _file(path: str, text: str, kind: str) -> dict:
 
 def build_preview(
     snap: Snapshot, selected: list[str], folder_name: str | None, pointers: list[str],
-    targets: list[str],
+    targets: list[str], *, assume_pointers_absent: bool = False,
 ) -> dict:  # fmt: skip
     """The exact files that slice 2 would write. Raises a 422 for an unknown recommendation id,
-    an unusable folder name or a pointer file that is not offered."""
+    an unusable folder name or a pointer file that is not offered. `assume_pointers_absent` is
+    for apply only: it rebuilds the preview as it was issued when a ticked pointer file has
+    appeared since, so the token can be checked before that file is skipped."""
     folder = folder_name if folder_name is not None else DEFAULT_FOLDER
     problem = folder_name_problem(snap.root, folder)
     if problem:
@@ -208,7 +210,7 @@ def build_preview(
     }
     out = [_file(f"{folder}/{name}", text, "standards") for name, text in docs.items()]
     for name in pointers:
-        if offered_files[name]["exists"]:
+        if offered_files[name]["exists"] and not assume_pointers_absent:
             warnings.append(f"{name} already exists in the project and will be left unchanged.")
         else:
             out.append(_file(name, TPL.pointer(folder), "pointer"))

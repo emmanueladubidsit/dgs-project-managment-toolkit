@@ -1,7 +1,7 @@
 # ruff: noqa: E501
-"""Project standards adoption API (ADR 0020, slice 1): review, recommendations and a preview.
-Both endpoints are POST because they take a body and run a review, but neither changes anything:
-the project folder is only read and nothing is stored. Applying is slice 2."""
+"""Project standards adoption API (ADR 0020). recommend and preview (slice 1) only read the project
+folder and store nothing. apply and undo (slice 2) are the only endpoints that write into a
+project: one new folder, guarded by the confirmation token from the preview."""
 
 import uuid
 from typing import Annotated, Literal
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, StringConstraints, field_validator
 from sqlalchemy.orm import Session
 
 from app.db import get_db
+from app.services.standards_adoption import apply as apply_svc
 from app.services.standards_adoption import preview as preview_svc
 from app.services.standards_adoption import source as source_svc
 
@@ -76,3 +77,37 @@ def preview(body: PreviewIn, db: Session = Depends(get_db)):
         list(body.pointer_files),
         list(body.agent_targets),
     )
+
+
+class ApplyIn(PreviewIn):
+    confirmation_token: str = Field(min_length=10, max_length=2000)
+    confirm: bool = False
+
+
+class UndoIn(BaseModel):
+    source: SourceIn
+    folder_name: str = Field(max_length=100)
+    confirm: bool = False
+
+
+@router.post("/apply", status_code=201)
+def apply(body: ApplyIn, db: Session = Depends(get_db)):
+    """The only write path into a project (ADR 0020, slice 2): re-builds the preview on the
+    server, checks the confirmation token and creates the one new folder (plus ticked, absent
+    root pointer files) atomically. Refuses if the folder or file name already exists."""
+    return apply_svc.apply(
+        db,
+        {
+            "source_kind": body.source.kind, "source_id": body.source.id,
+            "selected": list(body.selected), "folder_name": body.folder_name,
+            "pointer_files": list(body.pointer_files), "agent_targets": list(body.agent_targets),
+            "token": body.confirmation_token, "confirm": body.confirm,
+        },
+    )  # fmt: skip
+
+
+@router.post("/undo")
+def undo(body: UndoIn, db: Session = Depends(get_db)):
+    """Removes only the files the manifest lists whose SHA-256 still matches; edited and extra
+    files are left and reported. Needs its own confirmation."""
+    return apply_svc.undo(db, body.source.kind, body.source.id, body.folder_name, body.confirm)

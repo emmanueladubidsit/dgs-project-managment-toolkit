@@ -705,11 +705,10 @@ megapixels), `unreadable_image` (400), `ocr_unavailable` / `ocr_timeout` / `ocr_
 For `ai_vision` lines have `confidence: null` (the service gives none). `width` and `height` are the
 original upload's size; a longer side is reduced to 4,000 px before reading and a warning says so.
 
-## Project standards adoption (ADR 0020, slice 1)
+## Project standards adoption (ADR 0020, slices 1 and 2)
 
 Both endpoints are `POST` because they take a body and run a read-only review, but they return `200` and change nothing: the
-project folder is only read, nothing is stored, and the review is kept in memory for ten minutes. Applying is slice 2 and does
-not exist yet. The folder rules are those of registered folders and local analyses (`repo_analyzer.local.validate_folder`:
+project folder is only read, nothing is stored, and the review is kept in memory for ten minutes. `/apply` and `/undo` (slice 2, below) are the only routes that write. The folder rules are those of registered folders and local analyses (`repo_analyzer.local.validate_folder`:
 resolved real path, symlinks never followed, system and sensitive areas refused with one generic message, secret-looking files
 never opened).
 
@@ -737,12 +736,38 @@ the agent is told not to do), `category`, `phase` (`owner`, `baseline`, `tooling
 `/preview` returns `{ source, folder_name, files: [{path, kind: "standards" | "pointer", text, sha256, size}], total_bytes,
 max_bytes (204800), recommendations, warnings, handover, writes_nothing: true, confirmation: {token, expires_at,
 content_hash} }`. The token is an HMAC over the source, real folder, folder name, content hash and an expiry (15 minutes), signed
-with a secret generated for each server process; slice 2 will verify it before writing, so a restart invalidates open previews.
+with a secret generated for each server process; `/apply` verifies it before writing, so a restart invalidates open previews.
 
 Errors: `404 not_found` (unknown source), `409 review_not_ready` (an analysis that has not finished), `403
 repo_analyzer_disabled`, `422 validation_error` (body fields; a folder that cannot be used; an unusable folder name, with
 `details[0].field = "folder_name"`; an unknown recommendation or an unoffered pointer file) and `422 preview_too_large` (over
 200 KB; not truncated).
+
+### Apply and undo (slice 2, the only write path)
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| `POST` | `/api/standards/apply` | Writes the previewed files as one new folder at the project root; `201` |
+| `POST` | `/api/standards/undo` | Removes the files the manifest lists whose SHA-256 still matches; `200` |
+
+`/apply` takes the `/preview` fields (`source`, `agent_targets`, `selected`, `folder_name`, `pointer_files`) plus
+`confirmation_token` (from `/preview`) and `confirm: true`. The server rebuilds the preview itself and ignores any file text in
+the request; the token must match this source, real folder, folder name and content hash and be unexpired. It writes into a
+temporary sibling folder, flushes, then renames it into place; ticked pointer files (`CLAUDE.md`, `AGENTS.md`) are created
+exclusively and only if absent (one that has appeared since the preview is skipped and reported). `manifest.json` is written
+last. Returns `{ folder_name, applied_at, written: [{path, sha256, size}], skipped: [{path, reason}], handover }`; `written`
+includes the manifest (its own hash is not in its list). Errors: `409 folder_exists` (a file or folder of that name exists, in
+any letter case, a link included; nothing is written), `409 confirmation_invalid` (tampered, expired, other project or folder,
+or the options differ from the previewed ones), `422` (`confirm` not true; unusable folder name; unsafe project folder), and the
+slice 1 errors. A second apply with the same token fails with `folder_exists`. An unexpected failure returns `500` and leaves
+no folder, temporary folder or new pointer file.
+
+`/undo` takes `source`, `folder_name` and its own `confirm: true`. It reads `<folder>/manifest.json` (a regular file, at most
+1 MB, no links) and refuses with `422 manifest_invalid` if it is missing, malformed, names another folder, or lists a path other
+than `<folder>/<plain name>` or a root pointer name. Returns `{ folder_name, removed, kept: [{path, reason}], missing,
+folder_removed }`. Files edited since, files not listed and links are kept and reported; the manifest is removed only when every
+listed file is gone, and the folder only when it is then empty. `404 folder_missing` if the folder does not exist; `422
+unsafe_folder` if it is a link.
 
 ## Uploads
 

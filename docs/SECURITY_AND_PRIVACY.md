@@ -319,10 +319,10 @@ The fifth review category reads the agent configuration of a reviewed repository
 - **Visible to the owner, not to the agent's host.** Settings kept outside the repository (user-level or managed) are not seen, so the result says nothing about them. A finding means the repository's files say something, not that an agent was or will be affected.
 - **Heuristics are labelled.** Rules that read prose (injection phrases, "stated but not enforced", "deny contradicts instruction") are signals, always advisory and marked approximate; they will have false positives (for example a security document that quotes an attack phrase) and false negatives (paraphrases, other languages). The unpinned-server and floating-image rules are policy items for the owner to decide on.
 
-## Project standards adoption: preview only (ADR 0020, slice 1)
+## Project standards adoption (ADR 0020, slices 1 and 2)
 
 Slice 1 adds `POST /api/standards/recommend` and `/preview` and the `/standards` page. They **never write into a project
-folder** (slice 2 is the only slice that will, and it is not built): the folder is read through the existing review, nothing is
+folder**; `/apply` and `/undo` (slice 2, below) are the only write path: the folder is read through the existing review, nothing is
 stored, and tests compare a hash of the whole folder tree (names, bytes, link targets, modification times, `.git` included)
 before and after both calls.
 
@@ -337,11 +337,36 @@ before and after both calls.
 - **`review-baseline.json`** holds rule id, severity, category, path and line only: no secret values, code bodies or finding text,
   at most 1,500 rows and about 100 KB. The whole preview is capped at 200 KB and refused (not truncated) beyond it.
 - **Confirmation token.** HMAC-SHA-256 over source, real folder, folder name, content hash and expiry, using a random secret held in
-  server memory (a restart invalidates tokens). It is short-lived (15 minutes) and slice 2 must verify it; slice 1 only issues it.
+  server memory (a restart invalidates tokens). It is short-lived (15 minutes) and `/apply` verifies it before any write.
 - **Request guard.** Both routes are `POST`, so Host, Origin and `application/json` rules apply with no exemption (tested).
 - **Residual risks.** There is no sign-in, so any program on this computer can call these routes and read the preview; the
   preview contains locations and rule ids of findings, never contents. A fresh review runs inside the request and can take up to
   the analyzer's own limits (90 seconds of scanning); there is no queue or rate limit.
+
+### The first write path and its containment (slice 2)
+
+`POST /api/standards/apply` and `/undo` are the only code that writes into a project. Containment, enforced in
+`services/standards_adoption/apply.py`:
+
+- **Approval is server-checked.** The server rebuilds the preview and accepts the write only for a valid, unexpired token bound to
+  this source, real folder, folder name and content hash; request text is never written. `confirm: true` is also required.
+- **One new folder only.** The folder must not exist (letter case ignored; a link of that name counts). Files are created with
+  `O_EXCL | O_NOFOLLOW` (never overwrite, never follow a link) at mode 0644, directories 0755, inside a temporary sibling folder
+  that is flushed and renamed into place; a failure removes the temporary folder and any pointer file this call created.
+  File names are fixed by the app and re-checked against a plain-name pattern before writing. `.git`, source, configuration and
+  existing files are never opened for writing. No git command, no subprocess, no commit.
+- **Pointer files** (`CLAUDE.md`, `AGENTS.md`) only when ticked and absent at write time, created exclusively; one that appeared
+  since the preview is skipped and reported.
+- **Concurrency.** A per-project in-process lock serialises apply and undo; a second apply fails because the folder exists.
+- **Undo** removes only files listed in a validated manifest whose SHA-256 still matches, reading each with `O_NOFOLLOW`; edited,
+  extra and linked entries are left and reported; a manifest that is missing, malformed, oversized or lists any path outside
+  `<folder>/<plain name>` or a root pointer name is refused whole.
+- **Audit.** There is no audit table, so each apply and undo logs one structured line (`app.audit.standards`: source, folder
+  name, file count, time) and never file contents.
+- **Residual risks.** The project root is the resolved real path (ADR 0005), so a project connected through a symbolic link is
+  written at its real target; the rename cannot be made atomic against another process creating the same name in the instant
+  between the final check and the rename (an empty-folder race on a POSIX rename); the lock is per server process; there is no
+  sign-in, so any local program can call these routes with a token from `/preview`.
 
 ## Request guard (whole API)
 

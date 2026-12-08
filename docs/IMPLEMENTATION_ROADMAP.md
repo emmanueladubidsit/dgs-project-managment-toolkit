@@ -19,11 +19,22 @@ Last updated: **5 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 8 December 2026 — ADR 0022 accepted (AI governance register and reference library)
+
+- **Accepted; slice 1 started:** the owner asked to learn from two public playbooks (AI Capability Governance, Public Good Works) and adopt their design, methodology and knowledge. Both were read on the web and in throw-away clones that were deleted; nothing was copied. Licences checked (code MIT, text CC BY 4.0). `docs/DECISIONS/0022-ai-governance-register-and-reference-library.md` (Status: Proposed) proposes an AI use register with criticality scoring and decision records, a curated attributed reference library, and a scoped design adoption (high-contrast theme, density, focus ring, progress counters), in three slices. Awaiting owner approval and three answers.
+- Slice 2 of ADR 0020 (standards adoption): backend done and verified on branch `feature/standards-adoption-slice-2`; frontend not started.
+
 ### 7 December 2026 — ADR 0021 collaboration rules and protected main
 
 - **Built:** `scripts/contribution_guard.py` (never-commit and owner-only path rules, new-module detection, owners read from `.claude/OWNERS`), git hooks (`scripts/git-hooks/`, `make hooks`, `make guard`), Claude Code `.claude/settings.json` (deny and ask rules) with a fail-closed `.claude/hooks/guard.py`, `.github/` (CODEOWNERS, pull request template, feature-suggestion issue form, *Contribution guard* workflow), `.gitignore` additions (virtualenvs, keys, personal Claude state), `CONTRIBUTING.md`, `SECURITY.md`, `.editorconfig`, `.claude/governance/collaboration.md`, and a portable copy-paste guide `.claude/guides/standard-setup.md`. Router rows added.
 - **Tests:** `backend/tests/test_contribution_guard.py` passes (40 tests). The guard hook blocked one of my own commands during the work, which showed it is live; I fixed it so it only looks at real git commands, not quoted text or here-documents. After the final change: `make check` clean and one full backend session exited 0 with every progress character a dot (3,196 tests counted from the progress output). `ask` rules for git commit and push were removed so the owner is not prompted on every commit; the hook still stops contributors.
 - **Not done / owner actions:** GitHub branch protection (settings listed in `collaboration.md` section 6), secret scanning and push protection, and a `LICENSE` choice are not applied; the CI workflow has not run on GitHub; Claude's `ask`/`deny` rule syntax has not been tried in a fresh session. `.claude/` and internal documents remain committed for the owner; contributors cannot change them.
+
+### 8 December 2026 — ADR 0020 slice 2 backend (apply, manifest, undo)
+
+- **Built:** `backend/app/services/standards_adoption/apply.py` (the first and only write path into a project), `POST /api/standards/apply` and `/undo` in `backend/app/api/standards.py`, and one small option on slice 1's `build_preview` (`assume_pointers_absent`, used only so a pointer file that appeared after the preview is skipped rather than invalidating the token). Apply rebuilds the preview on the server, verifies the confirmation token, writes into a temporary sibling folder with exclusive no-follow creation, then renames it into place; pointer files only if ticked and absent; manifest written last; per-project lock; a structured audit log line (no contents; there is no audit table). Undo removes only files whose hash still matches a validated manifest. Docs: `API_DESIGN.md`, `SECURITY_AND_PRIVACY.md`, `TESTING_STRATEGY.md`, ADR 0020 Implementation line.
+- **Tests:** `test_standards_apply.py` (56 tests, listed in `TESTING_STRATEGY.md`). `ruff check` and `ruff format` clean; one full backend session exited 0 with every progress character a dot (3,278 tests counted from the progress output). Frontend not touched and not run.
+- **Not done:** the `/standards` page does not yet call apply or undo (slice 2 frontend); slice 3. Not verified: behaviour on a case-sensitive filesystem or on Windows; a real project (tests use synthetic folders only); the rename-race window noted in `SECURITY_AND_PRIVACY.md`. A project connected through a symbolic link is written at its resolved real path, not refused.
 
 ### 7 December 2026 — ADR 0020 slice 1 (standards adoption: review, recommend, preview; read-only)
 
