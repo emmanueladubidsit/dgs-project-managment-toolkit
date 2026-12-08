@@ -1,7 +1,7 @@
 # ADR 0020 — Project standards adoption (review, recommend, approve, apply)
 
 - **Status:** Accepted · 7 December 2026 · owner approved the design and answered the three open questions (folder name `engineering-standards`, optional root pointer files `CLAUDE.md`/`AGENTS.md` offered, git left to the owner)
-- **Implementation:** Slices 1 and 2 backend implemented; slice 2 frontend, slice 3 not started
+- **Implementation:** Slices 1 and 2 implemented, awaiting owner acceptance; slice 3 not started
 - **Amends:** ADR 0005 (read-only indexing) with one narrow, owner-approved write exception; builds on ADR 0012 (Claude layers), 0015 (local review), 0019 (verdicts, agent-setup review, rule corpus)
 
 ## Context

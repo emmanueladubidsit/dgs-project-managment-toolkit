@@ -5,7 +5,7 @@ import StandardsPage from "@/app/standards/page";
 import { NAV } from "@/components/app-shell";
 import { ApiError, api } from "@/lib/api";
 import { folderNameProblem, parseSource, sourceValue } from "@/lib/standards";
-import type { PreviewResult, RecommendResult, Recommendation } from "@/lib/standards";
+import type { ApplyResult, PreviewResult, UndoResult, RecommendResult, Recommendation } from "@/lib/standards";
 import { renderWithProviders } from "@/test/utils";
 
 vi.mock("@/lib/api", async (orig) => ({ ...(await orig<typeof import("@/lib/api")>()), api: vi.fn() }));
@@ -43,8 +43,8 @@ const previewResult = (o: Partial<PreviewResult> = {}): PreviewResult => ({
   confirmation: { token: "tok", expires_at: "2026-12-07T10:15:00Z", content_hash: "c".repeat(64) }, ...o,
 });
 
-function serve(handlers: { recommend?: () => unknown; preview?: () => unknown } = {}) {
-  apiMock.mockImplementation(async (path: string) => {
+function serve(handlers: { recommend?: () => unknown; preview?: () => unknown; apply?: (body: unknown) => unknown; undo?: (body: unknown) => unknown } = {}) {
+  apiMock.mockImplementation(async (path: string, opts?: { body?: unknown }) => {
     if (path === "/connections") return [{ project_id: "p1", project_name: "Demo", path: "/Users/me/secret/path", available: true }, { project_id: "p2", project_name: "Gone", available: false }];
     if (path === "/document-roots") return [{ id: "r1", name: "Docs folder", path: "/Users/me/docs", available: true }];
     if (path === "/repo-analyses") return [
@@ -53,9 +53,21 @@ function serve(handlers: { recommend?: () => unknown; preview?: () => unknown } 
     ];
     if (path === "/standards/recommend") return (handlers.recommend ?? (() => result()))();
     if (path === "/standards/preview") return (handlers.preview ?? (() => previewResult()))();
+    if (path === "/standards/apply") return (handlers.apply ?? (() => applyResult()))(opts?.body);
+    if (path === "/standards/undo") return (handlers.undo ?? (() => undoResult()))(opts?.body);
     throw new Error(`unexpected ${path}`);
   });
 }
+const applyResult = (o: Partial<ApplyResult> = {}): ApplyResult => ({
+  folder_name: "engineering-standards", applied_at: "2026-12-08T10:00:00Z",
+  written: [{ path: "engineering-standards/README.md", sha256: "a".repeat(64), size: 30 }, { path: "engineering-standards/manifest.json", sha256: "d".repeat(64), size: 99 }],
+  skipped: [{ path: "CLAUDE.md", reason: "already present in the project root" }],
+  handover: "Read engineering-standards/AGENT_INSTRUCTIONS.md and follow adoption-plan.md one step at a time; run the tests after each step.", ...o,
+});
+const undoResult = (o: Partial<UndoResult> = {}): UndoResult => ({
+  folder_name: "engineering-standards", removed: ["engineering-standards/README.md"], kept: [{ path: "engineering-standards/adoption-plan.md", reason: "edited since it was written" }],
+  missing: ["engineering-standards/code-hygiene.md"], folder_removed: false, ...o,
+});
 const calls = (path: string) => apiMock.mock.calls.filter((c) => c[0] === path);
 beforeEach(() => { apiMock.mockReset(); });
 
@@ -95,7 +107,7 @@ describe("source choice", () => {
     expect(screen.getByRole("button", { name: /Run review/ })).toBeDisabled();
     expect(screen.getByRole("group", { name: "Agent targets" })).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Claude Code" })).toBeChecked();
-    expect(screen.getByText(/nothing is written, changed or run/)).toBeInTheDocument();
+    expect(screen.getByText(/Reviewing and previewing only read the project/)).toBeInTheDocument();
   });
   it("says what to do when no folder is connected", async () => {
     apiMock.mockImplementation(async () => []);
@@ -192,21 +204,24 @@ describe("folder name, pointer files and preview", () => {
     expect(document.querySelector("img")).toBeNull(); // file text is plain text
     expect(screen.getByText(/Read engineering-standards\/AGENT_INSTRUCTIONS\.md and follow/)).toBeInTheDocument();
   });
-  it("has a clearly disabled Apply area", async () => {
-    serve();
-    await review();
-    await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
-    const apply = await screen.findByRole("button", { name: /Apply/ });
-    expect(apply).toBeDisabled();
-    expect(screen.getByText(/Applying is not available yet \(slice 2\)/)).toBeInTheDocument();
-    expect(apply).toHaveAccessibleDescription(/not available yet/);
-  });
-  it("drops a preview when a choice changes, so a stale preview is never shown", async () => {
+  it("keeps a preview visible but marks it stale and disables Apply when a choice changes", async () => {
     serve();
     await review();
     await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
     await screen.findByRole("heading", { name: "Preview of the files" });
+    await userEvent.click(screen.getByRole("checkbox", { name: /I have reviewed these files/ }));
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
     await userEvent.click(screen.getByRole("checkbox", { name: "Add continuous integration" }));
+    expect(screen.getByText(/Stale preview/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Apply" })).toHaveAccessibleDescription(/Run Preview files again/);
+  });
+  it("hides a preview for a different source or targets", async () => {
+    serve();
+    await review();
+    await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
+    await screen.findByRole("heading", { name: "Preview of the files" });
+    await userEvent.click(screen.getByRole("checkbox", { name: "Claude Code" }));
     expect(screen.queryByRole("heading", { name: "Preview of the files" })).toBeNull();
   });
   it("shows a server refusal of the folder name", async () => {
@@ -215,5 +230,166 @@ describe("folder name, pointer files and preview", () => {
     await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
     expect(await screen.findByText(/already exists in the project/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Preview of the files" })).toBeNull();
+  });
+});
+
+async function toApply(opts: { pointers?: boolean } = {}) {
+  await review();
+  if (opts.pointers) await userEvent.click(screen.getByRole("checkbox", { name: /CLAUDE\.md says only/ }));
+  await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
+  await screen.findByRole("heading", { name: "Preview of the files" });
+}
+const confirmApply = () => userEvent.click(screen.getByRole("checkbox", { name: /I have reviewed these files and want them written to engineering-standards/ }));
+
+describe("apply", () => {
+  it("states plainly what will happen and keeps Apply disabled until the confirmation is ticked", async () => {
+    serve();
+    await toApply({ pointers: true });
+    const panel = screen.getByRole("region", { name: "Apply" });
+    expect(within(panel).getByText(/Creates one new folder/)).toHaveTextContent("engineering-standards");
+    expect(panel).toHaveTextContent(/Adds CLAUDE\.md\s*to the project root only if absent/);
+    expect(within(panel).getByText("No existing file is changed.")).toBeInTheDocument();
+    expect(within(panel).getByText(/Git is not touched/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Undo is available/)).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Apply" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/Tick the confirmation/);
+    await confirmApply();
+    expect(button).toBeEnabled();
+    expect(calls("/standards/apply")).toHaveLength(0);
+  });
+  it("sends the token, confirm true and exactly the previewed options", async () => {
+    serve();
+    await toApply({ pointers: true });
+    await confirmApply();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await screen.findByRole("heading", { name: /Applied: engineering-standards/ });
+    expect(calls("/standards/apply")).toHaveLength(1);
+    expect(calls("/standards/apply")[0][1]).toEqual({ method: "POST", body: {
+      source: { kind: "project", id: "p1" }, agent_targets: ["claude_code", "generic"], selected: ["std.ci", "std.rotate_exposed_secrets"],
+      folder_name: "engineering-standards", pointer_files: ["CLAUDE.md"], confirmation_token: "tok", confirm: true,
+    } });
+  });
+  it("sends one request on a double click", async () => {
+    let release: (v: unknown) => void = () => {};
+    serve({ apply: () => new Promise((r) => { release = r; }) });
+    await toApply();
+    await confirmApply();
+    const button = screen.getByRole("button", { name: "Apply" });
+    await userEvent.dblClick(button);
+    expect(calls("/standards/apply")).toHaveLength(1);
+    release(applyResult());
+    await screen.findByRole("heading", { name: /Applied:/ });
+    expect(calls("/standards/apply")).toHaveLength(1);
+  });
+  it("shows written and skipped files, the handover with a copy button and the not-committed reminder, and moves focus", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    serve();
+    await toApply();
+    await confirmApply();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const heading = await screen.findByRole("heading", { name: /Applied: engineering-standards/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByText("engineering-standards/manifest.json")).toBeInTheDocument();
+    expect(screen.getByText("a".repeat(12))).toBeInTheDocument(); // short hash
+    expect(screen.getByText(/already present in the project root/)).toBeInTheDocument();
+    expect(screen.getByText(/Nothing has been committed/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Read engineering-standards\/AGENT_INSTRUCTIONS\.md/).length).toBeGreaterThan(1);
+    await userEvent.click(screen.getByRole("button", { name: /Copy handover sentence/ }));
+    expect(writeText).toHaveBeenCalledWith(applyResult().handover);
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull(); // the token is spent
+    vi.unstubAllGlobals();
+  });
+  it.each([
+    ["folder_exists", 409, /Choose another folder name/],
+    ["confirmation_invalid", 409, /Run the preview again/],
+    ["unsafe_folder", 422, /cannot be written to safely/],
+    ["validation_error", 422, /server refused the request/],
+  ])("shows a specific message for %s and focuses it", async (code, status, text) => {
+    serve({ apply: () => { throw new ApiError(status, code, "raw server text"); } });
+    await toApply();
+    await confirmApply();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const alert = await screen.findByRole("alert", { name: "Apply error" });
+    expect(alert).toHaveTextContent(text);
+    expect(alert).not.toHaveTextContent("raw server text");
+    await waitFor(() => expect(alert).toHaveFocus());
+    expect(screen.queryByRole("heading", { name: /Applied:/ })).toBeNull();
+  });
+  it("disables Apply after confirmation_invalid until a fresh preview", async () => {
+    let n = 0;
+    serve({ apply: () => { throw new ApiError(409, "confirmation_invalid", "x"); }, preview: () => previewResult({ confirmation: { token: `tok${++n}`, expires_at: "x", content_hash: "c" } }) });
+    await toApply();
+    await confirmApply();
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await screen.findByRole("alert", { name: "Apply error" });
+    const button = screen.getByRole("button", { name: "Apply" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/no longer valid/);
+    await userEvent.click(screen.getByRole("button", { name: /Preview files/ }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled()); // new panel: needs the confirmation again
+    await confirmApply();
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
+  });
+});
+
+describe("undo", () => {
+  const undoAfterReview = async () => {
+    await review();
+    return screen.getByRole("region", { name: "Undo a standards folder" });
+  };
+  it("is not enabled without its own confirmation, and says why", async () => {
+    serve();
+    const section = await undoAfterReview();
+    const button = within(section).getByRole("button", { name: /Undo/ });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription(/Tick the confirmation/);
+    expect(within(section).getByText(/edited, files that are not in the manifest and links are left alone|files you have edited/i)).toBeInTheDocument();
+    expect(calls("/standards/undo")).toHaveLength(0);
+  });
+  it("posts the source, folder name and confirm true, then lists removed, kept, missing and the folder state", async () => {
+    serve();
+    const section = await undoAfterReview();
+    await userEvent.click(within(section).getByRole("checkbox", { name: /remove the unedited standards files from engineering-standards/ }));
+    await userEvent.click(within(section).getByRole("button", { name: /Undo/ }));
+    const heading = await screen.findByRole("heading", { name: /Undo finished: engineering-standards/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(calls("/standards/undo")).toHaveLength(1);
+    expect(calls("/standards/undo")[0][1]).toEqual({ method: "POST", body: { source: { kind: "project", id: "p1" }, folder_name: "engineering-standards", confirm: true } });
+    expect(screen.getByText("engineering-standards/README.md")).toBeInTheDocument();
+    expect(screen.getByText(/edited since it was written/)).toBeInTheDocument();
+    expect(screen.getByText("engineering-standards/code-hygiene.md")).toBeInTheDocument();
+    expect(screen.getByText(/folder was kept because some files remain/)).toBeInTheDocument();
+  });
+  it("reports when the folder itself was removed", async () => {
+    serve({ undo: () => undoResult({ kept: [], missing: [], folder_removed: true }) });
+    const section = await undoAfterReview();
+    await userEvent.click(within(section).getByRole("checkbox"));
+    await userEvent.click(within(section).getByRole("button", { name: /Undo/ }));
+    expect(await screen.findByText("The folder itself was removed.")).toBeInTheDocument();
+  });
+  it.each([
+    ["folder_missing", 404, /does not exist in the project/],
+    ["manifest_invalid", 422, /missing, damaged or does not match/],
+    ["unsafe_folder", 422, /is a link/],
+  ])("shows a specific message for %s", async (code, status, text) => {
+    serve({ undo: () => { throw new ApiError(status, code, "raw"); } });
+    const section = await undoAfterReview();
+    await userEvent.click(within(section).getByRole("checkbox"));
+    await userEvent.click(within(section).getByRole("button", { name: /Undo/ }));
+    const alert = await screen.findByRole("alert", { name: "Undo error" });
+    expect(alert).toHaveTextContent(text);
+    await waitFor(() => expect(alert).toHaveFocus());
+  });
+  it("sends one request on a double click", async () => {
+    let release: (v: unknown) => void = () => {};
+    serve({ undo: () => new Promise((r) => { release = r; }) });
+    const section = await undoAfterReview();
+    await userEvent.click(within(section).getByRole("checkbox"));
+    await userEvent.dblClick(within(section).getByRole("button", { name: /Undo/ }));
+    expect(calls("/standards/undo")).toHaveLength(1);
+    release(undoResult());
+    await screen.findByRole("heading", { name: /Undo finished/ });
   });
 });

@@ -82,3 +82,38 @@ export const useRecommend = () =>
   useMutation({ mutationFn: (body: { source: SourceRef; agent_targets: AgentTarget[] }) => api<RecommendResult>("/standards/recommend", { method: "POST", body }) });
 export const usePreview = () =>
   useMutation({ mutationFn: (body: PreviewInput) => api<PreviewResult>("/standards/preview", { method: "POST", body }) });
+
+// Slice 2 (apply and undo): the only calls that write into a project. They are never retried
+// automatically (a second apply would be refused anyway) and the server re-checks everything.
+export interface ApplyInput extends PreviewInput { confirmation_token: string; confirm: true }
+export interface ApplyResult {
+  folder_name: string; applied_at: string; written: { path: string; sha256: string; size: number }[];
+  skipped: { path: string; reason: string }[]; handover: string;
+}
+export interface UndoInput { source: SourceRef; folder_name: string; confirm: true }
+export interface UndoResult {
+  folder_name: string; removed: string[]; kept: { path: string; reason: string }[]; missing: string[]; folder_removed: boolean;
+}
+
+/** Plain messages for the documented refusals; anything else shows the server's own message. */
+export const APPLY_ERRORS: Record<string, string> = {
+  folder_exists: "A file or folder with that name already exists in the project, so nothing was written. Choose another folder name and preview again.",
+  confirmation_invalid: "This preview is no longer valid (it may have expired, or the choices differ from it). Nothing was written. Run the preview again.",
+  unsafe_folder: "The project folder cannot be written to safely (it may be a link or a protected area). Nothing was written.",
+  validation_error: "The server refused the request. Nothing was written. Check the folder name and run the preview again.",
+};
+export const UNDO_ERRORS: Record<string, string> = {
+  folder_missing: "That folder does not exist in the project, so there is nothing to undo. Check the folder name.",
+  manifest_invalid: "The folder's manifest.json is missing, damaged or does not match this folder, so it cannot be undone safely. Nothing was removed; remove the files by hand if you are sure.",
+  unsafe_folder: "That folder is a link, so it was not touched.",
+};
+export function standardsErrorMessage(e: unknown, table: Record<string, string>): string {
+  const code = (e as { code?: string } | null)?.code;
+  if (code && table[code]) return table[code];
+  return e instanceof Error ? e.message : "Something went wrong.";
+}
+
+export const useApply = () =>
+  useMutation({ retry: false, mutationFn: (body: ApplyInput) => api<ApplyResult>("/standards/apply", { method: "POST", body }) });
+export const useUndo = () =>
+  useMutation({ retry: false, mutationFn: (body: UndoInput) => api<UndoResult>("/standards/undo", { method: "POST", body }) });

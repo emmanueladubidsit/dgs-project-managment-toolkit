@@ -104,10 +104,10 @@ Then open **http://localhost:3010**.
   applied to the owner's database on 3 December 2026; checked in a headless browser, not accepted) ([ADR 0013](docs/DECISIONS/0013-github-repository-analyzer.md),
   [0014](docs/DECISIONS/0014-repository-code-map-and-explorer.md),
   [0015](docs/DECISIONS/0015-local-repository-review-and-review-documents.md)).
-- **Project standards** *(slice 1 implemented — review, recommendations and preview only; awaiting owner acceptance; slices 2 and 3
+- **Project standards** *(slices 1 and 2 implemented — review, recommendations, preview, apply and undo; awaiting owner acceptance; slice 3
   not started)* — reviews a connected project, recommends changes only for gaps found (tests, lint and format, CI, README,
   `.editorconfig`, pinned dependencies, splitting large files, standard layout and owner-only security advice), and previews the
-  `engineering-standards` folder a coding agent would follow. It never writes into a project in this slice
+  `engineering-standards` folder a coding agent would follow. Apply writes one new folder (and ticked pointer files if absent) only after an explicit confirmation, and Undo removes only unedited files
   ([ADR 0020](docs/DECISIONS/0020-project-standards-adoption.md)). No migration.
 - **AI governance reference library and AI use register** *(slices 1 and 2 implemented; awaiting owner acceptance; slice 3 not started)* — fifteen
   short summaries, in our own words and with attribution (CC BY 4.0), of chapters of a public AI governance playbook, each with a

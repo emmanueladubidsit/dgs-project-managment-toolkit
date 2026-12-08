@@ -6,7 +6,7 @@ export default function StandardsPage() {
   return (
     <>
       <PageHeader title="Project standards"
-        description="Review a connected project, see what standards it lacks, and preview the instructions folder a coding agent would follow. This step only reads and previews; nothing is written to your project." />
+        description="Review a connected project, see what standards it lacks, and preview the instructions folder a coding agent would follow. Reviewing and previewing only read; writing happens only after you confirm Apply, and Undo reverses it." />
       <StandardsNote />
       <StandardsWorkspace />
     </>

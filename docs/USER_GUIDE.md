@@ -441,10 +441,10 @@ These are all in the Prototype builder. Nothing is saved until you choose **Keep
   leave. Paste what you copied into **Import feedback pins** under Details > AI; invalid text is refused and each pin can be
   removed before you send.
 
-## 14c. Project standards (preview)
+## 14c. Project standards (review, preview, apply and undo)
 
 **Project standards** (Knowledge group) reviews a project and shows what a coding agent would be given to bring it up to a
-common standard. In this version it **only reads and previews**; nothing is written to your project.
+common standard. Reviewing and previewing **only read**; the project is changed only when you choose **Apply**, and **Undo** reverses it.
 
 1. **Choose a project to review**: a project with a connected codebase folder, a registered folder, or a finished local
    analysis (its stored review is reused). Tick the **agent targets** (Claude Code, other agents) and choose **Run review**.
@@ -461,8 +461,20 @@ common standard. In this version it **only reads and previews**; nothing is writ
    when it is absent; one that exists is never changed.
 5. **Preview files** shows every file with its full text and SHA-256: `README.md`, `AGENT_INSTRUCTIONS.md`, `adoption-plan.md`,
    `target-structure.md`, `code-hygiene.md`, `collaboration.md`, `review-baseline.json` (locations and rule ids only),
-   `check_standards.py` and `manifest.json`. Changing any choice clears the preview.
-6. The **Apply** button is disabled: "Applying is not available yet (slice 2)". Until then, nothing is created.
+   `check_standards.py` and `manifest.json`. If you change any choice afterwards, the preview is marked **stale** and Apply is
+   disabled until you preview again.
+6. **Apply** states what will happen: one new folder inside the project, the number of files, the pointer files added only if
+   absent, no existing file changed, git not touched, and undo available. Tick **I have reviewed these files and want them
+   written to (folder)**, then choose **Apply**. If the server refuses (the name already exists, the preview expired or the
+   project folder is unsafe) a plain message says so, nothing is written, and you preview again or choose another name.
+7. After a successful apply you see the files written (path, size, short SHA-256), anything skipped and why (for example a
+   pointer file that appeared in the meantime), and **the sentence to give your agent**, with a **Copy** button. **Nothing is
+   committed**: review the new files and commit them yourself.
+8. **Undo a standards folder** (same project and folder name, with its own confirmation tick) removes only the files listed in
+   the folder's `manifest.json` that are still exactly as written. Files you edited, files not in the manifest and links are
+   **kept** and listed with the reason; files already gone are listed as missing. The folder is removed only if it ends up
+   empty. If the folder or its manifest is missing or damaged, Undo refuses and removes nothing. Undo does not touch git and
+   cannot restore a file you edited or deleted.
 
 ## 14d. AI governance reference library
 
