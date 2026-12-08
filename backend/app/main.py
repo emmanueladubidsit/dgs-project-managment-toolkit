@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import (
     ai,
+    ai_governance,
     claude,
     clips,
     design_ai,
@@ -140,5 +141,6 @@ for module in (
     design_images,
     design_ai,
     standards,
+    ai_governance,
 ):
     app.include_router(module.router, prefix="/api")

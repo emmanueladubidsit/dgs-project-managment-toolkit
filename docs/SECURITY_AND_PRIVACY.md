@@ -326,6 +326,20 @@ The fifth review category reads the agent configuration of a reviewed repository
 - **Attribution and licence.** Entries are summaries in our own words of CC BY 4.0 text, each carrying an attribution line, source, version and date read; a test flags any 12-word run shared with the source when the source text is present. Licences of the listed related projects are not stated here, only pointed to. The library says it is not official guidance. No API, route handler or migration was added.
 - **Residual:** the high-contrast theme re-points design tokens inside the section only; it has not been checked in a real browser or with a screen reader.
 
+## AI use register (ADR 0022, slice 2)
+
+- **What is stored:** the owner's own judgements (names, short descriptions, scores with an evidence label and a short reason,
+  tick-lists, decisions). Never prompts, code, file contents or secrets; every free-text field goes through the privacy filter
+  (secret redaction, name masking) and has a size limit (name 120, description and decision text 2,000, a score reason 500).
+- **Request guard:** all routes are under `/api` and covered by the app-wide guard (host, origin, JSON content type); tests
+  check a foreign host, a foreign origin on every write route and non-JSON bodies.
+- **Append-only history:** a decision has no update or delete route; its snapshot is taken on the server, so a client cannot
+  set it. Deleting an AI use removes its history and needs `confirm=true`.
+- **No guessed tier:** an unscored use is `incomplete`; weak evidence (unresolved, or no reason) is counted and shown.
+- **Nothing is fetched or sent:** no AI call, no network access. Starter templates are static text, returned and not saved.
+- **Residual:** no sign-in, so anyone who can reach the localhost API can edit the register; the register is advisory and
+  enforces nothing in the AI features it describes.
+
 ## Project standards adoption (ADR 0020, slices 1 and 2)
 
 Slice 1 adds `POST /api/standards/recommend` and `/preview` and the `/standards` page. They **never write into a project

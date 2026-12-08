@@ -769,6 +769,55 @@ folder_removed }`. Files edited since, files not listed and links are kept and r
 listed file is gone, and the folder only when it is then empty. `404 folder_missing` if the folder does not exist; `422
 unsafe_folder` if it is a link.
 
+## AI use register (ADR 0022, slice 2)
+
+The owner's own judgements about each AI use. The owner confirms every score; nothing is scored automatically. Free text is
+passed through the privacy filter (secrets redacted, names masked) and size-limited; prompts, code and secrets are never
+stored. All routes sit behind the request guard. The autonomy scale, guardrails and override controls are labelled in the API
+as "workspace scale, inspired by the AI Capability Governance playbook (CC BY 4.0); not copied".
+
+| Method | Path | Summary |
+| --- | --- | --- |
+| `GET` | `/api/ai-governance/reference` | Dimensions with a guide per score 1 to 5, bands, tier controls, six autonomy levels with the named human role, 7 guardrails, 4 override controls, evidence labels, outcomes, decision rules |
+| `GET` | `/api/ai-governance/uses` | List: id, name, kind, tier, total, scored count, weak-evidence count, latest outcome and review date |
+| `POST` | `/api/ai-governance/uses` | Create (201); returns the full use |
+| `GET` / `PATCH` | `/api/ai-governance/uses/{id}` | Read; partial update (the tier is recomputed; `scores`, `guardrails` and `override_controls` replace the whole map) |
+| `DELETE` | `/api/ai-governance/uses/{id}?confirm=true` | Deletes the use and its decision history (204); without `confirm=true`, `400 confirmation_required` |
+| `POST` | `/api/ai-governance/uses/{id}/decisions` | Append a decision (201). There is no update or delete route for a decision |
+| `GET` | `/api/ai-governance/uses/{id}/decisions` | History, newest first |
+| `GET` | `/api/ai-governance/summary` | Counts by tier and by latest outcome, overdue reviews, uses without a decision, weak-evidence counts |
+| `POST` | `/api/ai-governance/uses/starters` | Returns (does not save) five unscored draft templates for this workspace's own AI features |
+
+A use: `name` (1 to 120), `description` (2,000), `kind` (`workspace_feature`, `agent_on_project`, `external_tool`, `other`),
+`project_id` and `repo_analysis_id` (optional; must exist; set to null if that row is later deleted), `capability_class`
+(`generative`, `agentic`, `declarative`, or null), `autonomy_level` (1 to 6 or null), `scores`, `guardrails` and
+`override_controls` (maps of id to true or false; unknown ids are refused). `scores` is keyed by the ten dimension ids
+(`usage_adoption`, `audience_reach`, `business_impact`, `decision_impact`, `data_information`, `autonomy_level`,
+`irreversibility`, `integration_dependencies`, `risk_compliance`, `public_consequence`); each value is `{score 1..5, label,
+reason (500)}`, `label` one of `verified_fact`, `organisation_reported`, `supplier_claim`, `interpretation`, `recommendation`,
+`unresolved` (default). A dimension left out is unscored.
+
+The full use also returns `assessment`: `total` (10 to 50, or null), `partial_total`, `tier` (`low` 10 to 20, `moderate` 21 to
+30, `high` 31 to 40, `very_high` 41 to 50, or `incomplete`), `missing`, `weak_evidence_count` and `weak_evidence` (a score
+labelled `unresolved`, or with no reason, is counted and shown, never hidden), `explanation` (`contributions` per dimension with
+the guide text for the chosen score, `drivers` highest first, `summary`) and `required_controls` (text per tier). A tier is only
+given when all ten dimensions are scored; otherwise it is `incomplete` and no tier is guessed. Low starts at 10 (the arithmetic
+minimum); the playbook states 12 to 20 because 12 was its lowest practical score. `status` is `assessed` only when all ten are
+scored and the capability class and autonomy level are set, otherwise `draft`.
+
+Decision body: `outcome` (`approve`, `approve_with_conditions`, `pilot`, `restrict`, `extend`, `stop`), `reason` (required,
+2,000), `conditions` (required for `approve_with_conditions` and `restrict`), `decided_by` (default `owner`), `decided_on`
+(default today), `review_by` (optional, must be after `decided_on`). The server takes the `snapshot` (scores, total, tier,
+autonomy, capability class, guardrails, override controls, weak-evidence count) from the use's current state; any snapshot
+in the request is ignored. A use that is not fully scored accepts only `pilot` or `stop` (`409 use_incomplete`).
+
+Errors: `404 not_found`; `400 confirmation_required`; `409 use_incomplete`; `422 validation_error` with `details[0].field`
+(for example `scores.irreversibility.label`, `conditions`, `review_by`).
+
+`/summary` returns `{ total_uses, by_tier (including incomplete), by_outcome (each use counted once, by its latest decision),
+overdue_reviews [{id, name, outcome, review_by, days_overdue}] (latest decision only), uses_without_decision [{id, name}],
+weak_evidence {uses_affected, scores_affected}, as_of }`.
+
 ## Uploads
 
 `POST /api/voice/notes` takes `multipart/form-data` (`audio`, `title`, optional `project_id`).

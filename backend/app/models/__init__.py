@@ -1,3 +1,4 @@
+from app.models.ai_governance import AiUse, AiUseDecision
 from app.models.connection import CodeEvent, ProjectConnection, TrackerEntry
 from app.models.design_document import DesignDocument
 from app.models.design_image import DesignImage
@@ -33,6 +34,8 @@ from app.models.voice import Suggestion, VoiceNote
 
 __all__ = [
     "AIInteraction",
+    "AiUse",
+    "AiUseDecision",
     "CodeEvent",
     "DeliverableDefinition",
     "DesignDocument",

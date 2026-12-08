@@ -111,6 +111,18 @@ word for word, audio deleted after transcription, no temporary files left.
   run. Not verified: screen reader, dark theme/contrast of the dimmed "unexplored" state. Open
   visual issues are listed in the roadmap.
 
+## AI use register (`test_ai_governance.py`, ADR 0022 slice 2)
+
+Scoring maths and band boundaries (10, 20, 21, 30, 31, 40, 41, 50; totals outside 10 to 50 refused), the ten dimensions and
+guide text, incomplete handling (no guessed tier), the explanation and drivers, weak-evidence counting, the reference
+endpoint, create, patch (tier recomputed), list and get, links to a project, validation errors (names, kinds, ranges, unknown
+dimension, guardrail and label ids, size limits), secret redaction in free text, delete needing `confirm=true` and cascading
+the history, decision snapshots (taken on the server and frozen), newest-first history, no update or delete route for a
+decision (including a scan of the registered routes), outcome and condition rules, reason and review-date rules, the
+incomplete-use rule (only pilot or stop), summary figures including an overdue review, starters returned and not saved,
+request-guard cases (host, origin on every write route, non-JSON bodies) and migration 0015 (`alembic check`, down, up).
+Not covered: the front end (a separate slice) and behaviour under concurrent writes.
+
 ## Image to prompt (`test_image_prompt.py`, guard cases in `test_request_guard_app_wide.py`)
 
 - Images are generated with Pillow in the tests; no binary fixtures are committed. Covered: signature
