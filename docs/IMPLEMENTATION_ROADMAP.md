@@ -19,6 +19,12 @@ Last updated: **8 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 9 December 2026 — ADR 0023 slice 3 and ADR 0020 slice 3, detector gap, browser check
+
+- **Built:** migration 0016 (`design_analyses`, `design_finding_waivers`; applied to the real database after `make backup`), saved analyses with accepted findings, comparison and Word/PDF/PowerPoint/Markdown export; `POST /api/standards/progress` with a Progress section on `/standards`; the client-object detection gap fixed (2 new tests).
+- **Verified:** full backend suite exit 0; frontend 399 passed, 15 skipped, eslint and tsc clean; `e2e/system-design.spec.ts` 2 passed in headless Chromium against the rebuilt web container and the restarted API; the e2e project and folder were removed afterwards.
+- **Not done / owner:** GitHub branch protection, secret scanning, LICENSE and `make hooks` remain owner actions; ClamAV still not installed (nothing external fetched); exports not opened in Office or a PDF viewer; `make e2e` as a whole (other specs) not run; detection accuracy is unmeasured beyond synthetic repositories.
+
 ### 9 December 2026 — ADR 0023 slice 2 (system design report page, diagram, trade-offs)
 
 - **Built:** `tradeoffs.py`, `diagram.py`, `POST /api/system-design/analyse`, the `/system-design` page, a lazy React Flow diagram with a text list alternative, owner constraint fields and a navigation entry. 30 backend and 15 frontend tests for slices 1 and 2; frontend suite 392 passed, 15 skipped; lint, type check and production build clean.

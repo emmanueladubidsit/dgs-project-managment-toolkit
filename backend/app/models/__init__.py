@@ -29,6 +29,7 @@ from app.models.repo_analysis import (
     RepoFindingWaiver,
 )
 from app.models.system import AIInteraction, SystemSetting
+from app.models.system_design import DesignAnalysis, DesignFindingWaiver
 from app.models.task import Task, TaskActivity, TaskComment, TaskDependency
 from app.models.voice import Suggestion, VoiceNote
 
@@ -38,7 +39,9 @@ __all__ = [
     "AiUseDecision",
     "CodeEvent",
     "DeliverableDefinition",
+    "DesignAnalysis",
     "DesignDocument",
+    "DesignFindingWaiver",
     "DesignImage",
     "DesignSystem",
     "DocumentRoot",

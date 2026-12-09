@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.db import get_db
 from app.services.standards_adoption import apply as apply_svc
 from app.services.standards_adoption import preview as preview_svc
+from app.services.standards_adoption import progress as progress_svc
 from app.services.standards_adoption import source as source_svc
 
 router = APIRouter(prefix="/standards", tags=["standards"])
@@ -111,3 +112,15 @@ def undo(body: UndoIn, db: Session = Depends(get_db)):
     """Removes only the files the manifest lists whose SHA-256 still matches; edited and extra
     files are left and reported. Needs its own confirmation."""
     return apply_svc.undo(db, body.source.kind, body.source.id, body.folder_name, body.confirm)
+
+
+class ProgressIn(BaseModel):
+    source: SourceIn
+    folder_name: str = Field(max_length=100)
+
+
+@router.post("/progress")
+def progress(body: ProgressIn, db: Session = Depends(get_db)):
+    """Re-reviews the project and compares it with the adopted folder's review-baseline.json
+    (new / fixed / still open) and reads each plan step against the review. Reads only."""
+    return progress_svc.progress(db, body.source.kind, body.source.id, body.folder_name)

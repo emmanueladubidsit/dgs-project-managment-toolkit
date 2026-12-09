@@ -1,7 +1,7 @@
 # ADR 0023 — System design analysis (learning from public system-design resources)
 
 - **Status:** Accepted · 9 December 2026 · owner answered yes to all four questions (three slices, evidenced trade-offs only, ClamAV, primer ideas-only, owner-supplied scale and availability targets)
-- **Implementation:** Slices 1 and 2 implemented, awaiting owner acceptance. Slice 3 not started.
+- **Implementation:** Slices 1, 2 and 3 implemented, awaiting owner acceptance. Migration 0016 applied to the real database on 9 December 2026 after `make backup`.
 - **Builds on:** ADR 0014 (code map), 0015 (local repository reader, exports), 0019 (rules, verdicts, waivers), 0022 (evidence labels)
 
 ## Context
@@ -124,8 +124,8 @@ per year), `__init__.py` (`analyse`, owner constraints, verdict reusing ADR 0019
 
 Findings from running it on this repository (a real-world check, not a corpus): it correctly reports a single Postgres
 container, process-local state in `standards_adoption/source.py`, unversioned endpoints and no metrics. It
-**misses** outbound calls made through a client object (`client.post(...)`), so the resilience item reads "not
-determinable" here. Two false positives were found and fixed during the check (`verify_token` is this app's HMAC
+missed outbound calls made through a client object (`client.post(...)`), so the resilience item read "not
+determinable" here; **fixed in slice 3** (see below). Two false positives were found and fixed during the check (`verify_token` is this app's HMAC
 confirmation check, not authentication; the detector read its own pattern text).
 
 ## Slice 2 as built
@@ -135,3 +135,13 @@ plain reading), `diagram.py` (nodes by tier; every edge labelled inferred), `api
 read-only, reuses the standards source picker and folder validation). Frontend: `/system-design` page, a lazy React Flow canvas
 (no new dependency) with a text list as the accessible alternative, owner constraints with refusal of bad numbers before any request,
 status shown as an icon and a word, and a "System design" navigation entry. Diagram editing and exports are not built (slice 3 and later).
+
+## Slice 3 as built
+
+- **Persistence:** migration 0016 adds `design_analyses` (the report as JSON, an identity of `local:` plus a hash of the folder path; the path itself is never stored; the newest 20 per folder are kept) and `design_finding_waivers` (unique per identity and finding key; reason of at least 10 characters, owner, date).
+- **Waivers:** only policy findings (`no_authentication`, `no_authorisation`) can be accepted; a defect returns `409 defect_not_waivable`. Accepting recomputes the verdict; removing the acceptance restores it.
+- **Comparison:** each analysis is compared with the previous one for the same folder by stable finding key: new, fixed, still open, accepted.
+- **Exports:** `GET /api/system-design/analyses/{id}/export?format=docx|pdf|pptx|md` through the existing export service, with credits and caveats.
+- **Detector gap fixed:** calls made through a client object (`httpx.Client`, `requests.Session`, `aiohttp.ClientSession`, `axios.create`) are now found, and are untimed only if a construction lacks a timeout. Names that merely look like clients (no construction in the file) are ignored.
+- **Browser check:** `frontend/e2e/system-design.spec.ts` ran against the rebuilt web container and the API (Chromium, headless): analyse, checklist, diagram and its list alternative, accept and remove acceptance, Markdown download, history. Word, PowerPoint and PDF files were generated but not opened in Word, PowerPoint or a PDF viewer.
+- **Still open:** no scanner is installed, so nothing external was fetched; no labelled corpus exists, so detection accuracy beyond synthetic repositories and this repository is unmeasured.

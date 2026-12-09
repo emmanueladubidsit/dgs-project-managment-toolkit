@@ -41,7 +41,8 @@ DATA_TABLES = [
     "document_roots", "suggestions", "voice_notes", "system_settings", "ai_interactions",
     "tracker_entries", "repo_explorer_progress", "repo_code_graphs", "repo_analyses",
     "code_events", "project_connections", "design_images", "design_documents", "design_systems",
-    "repo_finding_waivers", "ai_use_decisions", "ai_uses",
+    "repo_finding_waivers", "ai_use_decisions", "ai_uses", "design_analyses",
+    "design_finding_waivers",
 ]  # fmt: skip
 
 

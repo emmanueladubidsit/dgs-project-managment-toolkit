@@ -117,3 +117,27 @@ export const useApply = () =>
   useMutation({ retry: false, mutationFn: (body: ApplyInput) => api<ApplyResult>("/standards/apply", { method: "POST", body }) });
 export const useUndo = () =>
   useMutation({ retry: false, mutationFn: (body: UndoInput) => api<UndoResult>("/standards/undo", { method: "POST", body }) });
+
+// Slice 3 (re-review and plan progress): reads the project again and compares it with the adopted folder's
+// review-baseline.json. Nothing is written.
+export interface ProgressRow { rule_id: string; path: string | null }
+export type StepStatus = "open" | "resolved" | "not_readable";
+export interface ProgressResult {
+  source: SourceRef & { label: string }; folder_name: string; reviewed_at: string | null;
+  comparison: {
+    counts: { fixed: number; still_open: number; new: number }; fixed: ProgressRow[]; still_open: ProgressRow[]; new: ProgressRow[];
+    shown_limit: number; baseline_truncated: boolean; baseline_generated_at: string | null;
+  };
+  steps: { number: number; title: string; recommendation_id: string | null; status: StepStatus; note: string }[];
+  kit: { files: number; changed: string[]; missing: string[] };
+  limitations: string[];
+}
+export const STEP_STATUS_LABEL: Record<StepStatus, string> = { open: "Still recommended", resolved: "No longer recommended", not_readable: "Not visible to the review" };
+export const PROGRESS_ERRORS: Record<string, string> = {
+  folder_missing: "That folder does not exist in the project. Check the folder name.",
+  manifest_invalid: "The folder's manifest.json is missing or damaged, so the folder cannot be read safely.",
+  baseline_invalid: "review-baseline.json is missing or damaged, so there is nothing to compare with.",
+  unsafe_folder: "That folder is a link, so it was not read.",
+};
+export const useProgress = () =>
+  useMutation({ retry: false, mutationFn: (body: { source: SourceRef; folder_name: string }) => api<ProgressResult>("/standards/progress", { method: "POST", body }) });

@@ -137,6 +137,12 @@ LINE_PATTERNS: dict[str, re.Pattern] = {
         "from_image": r"""^\s*FROM\s+([\w./-]+)""",
     }.items()
 }
+CLIENT_CTOR = re.compile(
+    r"(httpx\.(Async)?Client|requests\.Session|aiohttp\.ClientSession|axios\.create|urllib3\.PoolManager)\("
+)
+CLIENT_CALL = re.compile(
+    r"\b\w*(client|session|http|api)\w*\.(get|post|put|patch|delete|request|stream)\(", re.I
+)
 MODULE_STATE = re.compile(
     r"^(sessions?|cache|_cache|users|state|store|_store|connections|clients)\s*(:[^=]+)?=\s*(\{\}|dict\(\)|\[\]|set\(\))"
 )
@@ -257,10 +263,12 @@ def scan(model: Model, root, files: list[tuple[str, int]]) -> None:
         is_code = PurePosixPath(rel).suffix.lower() in CODE_EXT
         has_route = False
         paginates = False
-        for n, line in enumerate(text.splitlines(), start=1):
+        lines = text.splitlines()
+        client = _client_state(lines) if is_code else None
+        for n, line in enumerate(lines, start=1):
             if len(line) > 400:
                 continue
-            _scan_line(model, rel, n, line, is_code)
+            _scan_line(model, rel, n, line, is_code, client)
             if is_code and LINE_PATTERNS["route"].search(line):
                 has_route = True
             if is_code and LINE_PATTERNS["pagination"].search(line):
@@ -269,7 +277,20 @@ def scan(model: Model, root, files: list[tuple[str, int]]) -> None:
             model.route_files[rel] = paginates
 
 
-def _scan_line(model: Model, rel: str, n: int, line: str, is_code: bool) -> None:
+def _client_state(lines: list[str]) -> str | None:
+    """How the HTTP clients built in this file were configured: 'timed' when every construction sets a timeout
+    (on its line or the next three), 'untimed' when one does not, None when the file builds no client."""
+    state = None
+    for i, line in enumerate(lines):
+        if CLIENT_CTOR.search(line):
+            timed = any("timeout" in x.lower() for x in lines[i : i + 4])
+            state = "untimed" if (not timed or state == "untimed") else "timed"
+    return state
+
+
+def _scan_line(
+    model: Model, rel: str, n: int, line: str, is_code: bool, client: str | None = None
+) -> None:
     if "re.compile(" in line or 'r"""' in line or "r'''" in line:
         return  # a regular-expression literal describes a pattern, it is not the construct itself
     pats = LINE_PATTERNS
@@ -301,6 +322,16 @@ def _scan_line(model: Model, rel: str, n: int, line: str, is_code: bool) -> None
         if pats["http_call"].search(line):
             model.mark("http_call", rel, n)
             if "timeout" not in line.lower():
+                model.untimed_calls.append((rel, n))
+        elif CLIENT_CTOR.search(line):
+            model.mark(
+                "http_call", rel, n
+            )  # a client is built here; its calls are judged by how it was built
+            if client == "untimed" and "timeout" not in line.lower():
+                model.untimed_calls.append((rel, n))
+        elif client and CLIENT_CALL.search(line):
+            model.mark("http_call", rel, n)
+            if client == "untimed" and "timeout" not in line.lower():
                 model.untimed_calls.append((rel, n))
         if MODULE_STATE.match(line):
             model.mark("module_state", rel, n)

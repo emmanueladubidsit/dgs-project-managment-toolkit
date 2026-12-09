@@ -1,7 +1,7 @@
 "use client";
 // System design analysis (ADR 0023, slice 2). The server is authoritative; these helpers only describe the
 // response, turn typed text into the optional constraints, and lay the inferred diagram out in columns.
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type { SourceRef } from "./standards";
 
@@ -11,7 +11,15 @@ export interface EvidenceRef { path: string; line: number | null }
 export interface DesignFinding {
   id: string; rule_id: string; effect: string; tier: string; key: string; severity: string; title: string;
   explanation: string; recommendation: string; trade_off: string; evidence: EvidenceRef[]; confidence: string;
+  waiver?: Waiver | null;
 }
+export interface Waiver { reason: string; owner: string; waived_on: string }
+export interface BriefFinding { key: string; id: string; rule_id: string; severity: string; title: string }
+export interface Comparison {
+  previous_id: string; previous_analysed_at: string;
+  new: BriefFinding[]; fixed: BriefFinding[]; still_open: BriefFinding[]; waived: BriefFinding[];
+}
+export interface HistoryItem { id: string; label: string; kind: string; analysed_at: string; verdict: "PASS" | "REVIEW_REQUIRED" | "FAIL"; findings: number; waived: number }
 export interface ChecklistItem {
   id: string; chapter: string; title: string; status: ItemStatus; summary: string; basis: Basis;
   evidence: EvidenceRef[]; findings: DesignFinding[]; owner_to_state: string;
@@ -28,6 +36,7 @@ export interface Availability {
   combined_percent_in_series: number; combined_downtime_per_year: string; note: string;
 }
 export interface DesignReport {
+  id: string; analysed_at: string; comparison: Comparison | null;
   source: SourceRef & { label: string }; generated_at: string;
   model: { elements: { concept: string; name: string; label: Basis; evidence: EvidenceRef[] }[]; route_count: number; files_read: number };
   checklist: ChecklistItem[]; findings: DesignFinding[]; trade_offs: TradeOff[];
@@ -89,3 +98,23 @@ export function layoutDiagram(nodes: DiagramNode[]): Map<string, { x: number; y:
   });
   return out;
 }
+
+export const useHistory = () => useQuery({ queryKey: ["system-design-history"], queryFn: () => api<{ items: HistoryItem[] }>("/system-design/analyses") });
+export const useOpenAnalysis = () => useMutation({ mutationFn: (id: string) => api<DesignReport>(`/system-design/analyses/${id}`) });
+export const useWaive = (id: string) =>
+  useMutation({
+    mutationFn: ({ key, reason, owner }: { key: string; reason: string; owner: string }) =>
+      api<DesignReport>(`/system-design/analyses/${id}/findings/${key}/waiver`, { method: "PUT", body: { reason, owner: owner.trim() || null } }),
+  });
+export const useUnwaive = (id: string) =>
+  useMutation({ mutationFn: (key: string) => api<DesignReport>(`/system-design/analyses/${id}/findings/${key}/waiver`, { method: "DELETE" }) });
+
+export const MIN_REASON = 10;
+export function reasonProblem(reason: string): string | null {
+  const n = reason.trim().replace(/\s+/g, " ").length;
+  return n >= MIN_REASON ? null : `Give a reason of at least ${MIN_REASON} characters.`;
+}
+export const CREDITS = [
+  "Ideas about what a system-design review should cover were drawn from public learning resources: the System Design Primer (licence not confirmed, ideas only), Awesome System Design Resources (GPL-3.0, ideas only) and a video on system design basics.",
+  "No text, code or diagrams were copied. The wording, rules and trade-off notes are this project's own.",
+];

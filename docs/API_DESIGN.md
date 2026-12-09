@@ -749,6 +749,7 @@ repo_analyzer_disabled`, `422 validation_error` (body fields; a folder that cann
 | --- | --- | --- |
 | `POST` | `/api/standards/apply` | Writes the previewed files as one new folder at the project root; `201` |
 | `POST` | `/api/standards/undo` | Removes the files the manifest lists whose SHA-256 still matches; `200` |
+| `POST` | `/api/standards/progress` | Re-reviews the project against `review-baseline.json` in the adopted folder; returns `comparison` (new, fixed, still open) and plan steps. Writes nothing; `422 baseline_invalid` for an unreadable baseline |
 
 `/apply` takes the `/preview` fields (`source`, `agent_targets`, `selected`, `folder_name`, `pointer_files`) plus
 `confirmation_token` (from `/preview`) and `confirm: true`. The server rebuilds the preview itself and ignores any file text in
@@ -848,11 +849,16 @@ frame) and BMP by signature, at most 10 MB (the guard refuses a declared body ov
 
 To regenerate this table: `curl -s localhost:8010/openapi.json` and list `paths`.
 
-## System design analysis (ADR 0023, slice 2)
+## System design analysis (ADR 0023, slices 2 and 3)
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/system-design/analyse` | Analyses a connected project, registered folder or stored local analysis and returns the report. Reads only; stores nothing |
+| `POST` | `/api/system-design/analyse` | Analyses a connected project, registered folder or stored local analysis, saves the report (never the path) and returns it with `id`, `analysed_at` and `comparison` |
+| `GET` | `/api/system-design/analyses` | Lists saved analyses (newest first; 20 kept per folder) |
+| `GET` | `/api/system-design/analyses/{id}` | One saved analysis with current waivers applied |
+| `PUT` | `/api/system-design/analyses/{id}/findings/{key}/waiver` | Accepts a policy finding: `reason` (10+ characters), `owner`. `409 defect_not_waivable` for defects; `404` for an unknown key |
+| `DELETE` | `/api/system-design/analyses/{id}/findings/{key}/waiver` | Removes the acceptance |
+| `GET` | `/api/system-design/analyses/{id}/export?format=docx\|pdf\|pptx\|md` | Downloads the report; `nosniff`, `no-store` |
 
 Body: `{ source: { kind: "project" | "folder" | "analysis", id }, constraints?: { users?, requests_per_second?, availability_target_percent?, data_gb? } }`.
 Every constraint is optional and positive; `availability_target_percent` must be below 100. Response: `{ source, version, generated_at,

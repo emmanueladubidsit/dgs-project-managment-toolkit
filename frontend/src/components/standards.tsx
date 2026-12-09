@@ -6,6 +6,7 @@ import { Copy, Info, Loader2, ShieldCheck } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { EmptyState, Section } from "@/components/common";
+import { ProgressSection } from "@/components/standards-progress";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -403,6 +404,7 @@ export function StandardsWorkspace() {
             </Button>
           </Section>
           {previewed && <PreviewView preview={previewed.preview} input={previewed.input} stale={previewed.key !== currentKey} />}
+          {source && <ProgressSection key={`p|${value}|${folder}`} source={source} folder={folder} problem={folderProblem || !folder ? "Enter a valid folder name above first." : null} />}
           {source && <UndoSection key={`${value}|${folder}`} source={source} folder={folder} problem={folderProblem || !folder ? "Enter a valid folder name above first." : null} />}
         </div>
       )}

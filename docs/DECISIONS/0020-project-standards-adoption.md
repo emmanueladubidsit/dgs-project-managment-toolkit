@@ -1,7 +1,7 @@
 # ADR 0020 — Project standards adoption (review, recommend, approve, apply)
 
 - **Status:** Accepted · 7 December 2026 · owner approved the design and answered the three open questions (folder name `engineering-standards`, optional root pointer files `CLAUDE.md`/`AGENTS.md` offered, git left to the owner)
-- **Implementation:** Slices 1 and 2 implemented, awaiting owner acceptance; slice 3 not started
+- **Implementation:** Slices 1, 2 and 3 implemented, awaiting owner acceptance
 - **Amends:** ADR 0005 (read-only indexing) with one narrow, owner-approved write exception; builds on ADR 0012 (Claude layers), 0015 (local review), 0019 (verdicts, agent-setup review, rule corpus)
 
 ## Context
@@ -137,3 +137,7 @@ All three answered yes as proposed (see Status). The questions were:
 The owner wants the app to run the adoption steps itself in a sandbox, apply the same kit to many projects in one
 action, update an existing standards folder when this workspace's rules change, or support other agent tools'
 native formats.
+
+## Slice 3 as built (9 December 2026)
+
+`POST /api/standards/progress` re-runs the review and compares it with `review-baseline.json` in the adopted folder, by rule id and lower-cased path: new, fixed and still open. Files inside the adopted folder are excluded, so the kit's own scripts do not count as new findings. Plan steps are read from `adoption-plan.md` ("### Step n: title", with "(Owner action)" recognised) and mapped to recommendations; a step is shown as "resolved" only because the review no longer recommends it, and the page says so. The first and last steps and owner actions are "not visible to the review". Writes nothing. Adopting the kit itself fixes `operations.no_docs`, which is a real effect. The page section is `standards-progress.tsx`. Not built: automatic refresh, GitHub-side checks (branch protection, secret scanning) which stay owner actions.

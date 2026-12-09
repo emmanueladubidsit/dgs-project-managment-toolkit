@@ -17,6 +17,7 @@ const finding = {
   evidence: [{ path: "app/main.py", line: 4 }], confidence: "approximate",
 };
 const REPORT: DesignReport = {
+  id: "a1", analysed_at: "2026-12-09T10:00:00Z", comparison: null,
   source: { kind: "project", id: "p1", label: "Demo" }, generated_at: "2026-12-09T10:00:00Z",
   model: { elements: [], route_count: 3, files_read: 12 },
   checklist: [
@@ -34,9 +35,19 @@ const REPORT: DesignReport = {
   limitations: ["Static analysis only."],
 };
 
+const WAIVED = (path: string): DesignReport => {
+  const accepted = path.endsWith("/waiver") && apiMock.mock.calls.at(-1)?.[1]?.method === "PUT";
+  const waiver = accepted ? { reason: "Local-only tool on one machine.", owner: "Ada", waived_on: "2026-12-09" } : null;
+  const f = { ...finding, waiver };
+  return { ...REPORT, findings: [f], checklist: REPORT.checklist.map((i) => (i.id === "authentication" ? { ...i, findings: [f] } : i)), verdict: accepted ? { verdict: "PASS", reasons: [], open_driving: 0, waived: 1 } : REPORT.verdict };
+};
+
 function mockApi(report: DesignReport | Error = REPORT) {
   apiMock.mockImplementation(async (path: string) => {
     if (path === "/system-design/analyse") { if (report instanceof Error) throw report; return report; }
+    if (path === "/system-design/analyses") return { items: [{ id: "old1", label: "Demo", kind: "project", analysed_at: "2026-12-01T10:00:00Z", verdict: "PASS", findings: 2, waived: 1 }] };
+    if (path === "/system-design/analyses/old1") return { ...REPORT, id: "old1" };
+    if (typeof path === "string" && path.includes("/waiver")) return WAIVED(path);
     if (path === "/connections") return [{ project_id: "p1", project_name: "Demo", available: true }];
     return [];
   });
@@ -108,5 +119,49 @@ describe("system design page", () => {
     renderWithProviders(<SystemDesignPage />);
     await run(user);
     await waitFor(() => expect(screen.getAllByRole("alert").some((a) => /Folder not found/.test(a.textContent ?? ""))).toBe(true));
+  });
+
+  it("shows earlier analyses and opens one", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    renderWithProviders(<SystemDesignPage />);
+    await user.click(await screen.findByRole("button", { name: "Open" }));
+    expect(await screen.findByText("Review required.")).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith("/system-design/analyses/old1");
+    expect(screen.getByRole("button", { name: "Showing" })).toBeDisabled();
+  });
+
+  it("accepts a finding with a reason, then removes the acceptance", async () => {
+    mockApi();
+    const user = userEvent.setup();
+    renderWithProviders(<SystemDesignPage />);
+    await run(user);
+    await user.click(await screen.findByRole("button", { name: /Accept this finding/ }));
+    const accept = screen.getByRole("button", { name: "Accept finding" });
+    expect(accept).toBeDisabled();
+    await user.type(screen.getByLabelText(/Why is this acceptable/), "Local-only tool on one machine.");
+    await user.type(screen.getByLabelText("Owner"), "Ada");
+    await user.click(accept);
+    expect(await screen.findByText(/By Ada on 2026-12-09: Local-only tool on one machine./)).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith("/system-design/analyses/a1/findings/k1/waiver", { method: "PUT", body: { reason: "Local-only tool on one machine.", owner: "Ada" } });
+    expect(await screen.findByText("Pass.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Remove acceptance/ }));
+    expect(await screen.findByRole("button", { name: /Accept this finding/ })).toBeInTheDocument();
+  });
+
+  it("shows the comparison, the download control and the credits", async () => {
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === "/system-design/analyse") return { ...REPORT, comparison: { previous_id: "p0", previous_analysed_at: "2026-12-01T10:00:00Z", new: [{ key: "n", id: "D-009", rule_id: "design.no_cache", severity: "low", title: "No cache at the rate you stated" }], fixed: [{ key: "f", id: "D-002", rule_id: "design.no_health_check", severity: "low", title: "No health check found" }], still_open: [], waived: [] } };
+      if (path === "/connections") return [{ project_id: "p1", project_name: "Demo", available: true }];
+      return path === "/system-design/analyses" ? { items: [] } : [];
+    });
+    const user = userEvent.setup();
+    renderWithProviders(<SystemDesignPage />);
+    await run(user);
+    expect(await screen.findByText("Since the previous analysis")).toBeInTheDocument();
+    expect(screen.getByText("No cache at the rate you stated")).toBeInTheDocument();
+    expect(screen.getByText("No health check found")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download analysis" })).toBeInTheDocument();
+    expect(screen.getByText(/GPL-3.0, ideas only/)).toBeInTheDocument();
   });
 });

@@ -1,18 +1,21 @@
 "use client";
 // System design analysis, slice 2 (ADR 0023): choose a source, optionally state your scale, read the report.
 // Reading only. Everything from a repository is shown as plain text. Status is always an icon AND a word.
-import { CircleCheck, CircleDashed, CircleQuestionMark, CircleX, Info, Loader2 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { CircleCheck, CircleDashed, CircleQuestionMark, CircleX, Gavel, Info, Loader2, Undo2 } from "lucide-react";
 import { lazy, Suspense, useId, useState, type FormEvent, type ReactNode } from "react";
 import { EmptyState, Section } from "@/components/common";
+import { DownloadControl } from "@/components/ai-register-evidence";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { errorMessage } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { parseSource, sourceValue, useStandardsSources } from "@/lib/standards";
 import {
-  BASIS_LABEL, EDGE_KIND_LABEL, parseConstraints, STATUS_HELP, STATUS_LABEL, useDesignAnalysis, VERDICT_LABEL,
-  type ChecklistItem, type ConstraintText, type DesignFinding, type DesignReport, type EvidenceRef, type ItemStatus,
+  BASIS_LABEL, CREDITS, EDGE_KIND_LABEL, parseConstraints, reasonProblem, STATUS_HELP, STATUS_LABEL, useDesignAnalysis, useHistory, useOpenAnalysis, useUnwaive, useWaive, VERDICT_LABEL,
+  type ChecklistItem, type Comparison, type ConstraintText, type DesignFinding, type DesignReport, type EvidenceRef, type ItemStatus,
 } from "@/lib/system-design";
 
 const SystemDesignDiagram = lazy(() => import("@/components/system-design-diagram"));
@@ -44,7 +47,45 @@ function Evidence({ rows }: { rows: EvidenceRef[] }) {
   );
 }
 
-function Finding({ f }: { f: DesignFinding }) {
+function WaiverControls({ f, reportId, onReport }: { f: DesignFinding; reportId: string; onReport: (r: DesignReport) => void }) {
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [owner, setOwner] = useState("");
+  const waive = useWaive(reportId);
+  const unwaive = useUnwaive(reportId);
+  const id = useId();
+  const problem = reasonProblem(reason);
+  const failed = waive.error ?? unwaive.error;
+  if (f.waiver) {
+    return (
+      <div className="mt-2 rounded border border-dashed p-2 text-xs">
+        <p className="font-medium">Accepted</p>
+        <p className="break-words">By {f.waiver.owner} on {f.waiver.waived_on}: {f.waiver.reason}</p>
+        <Button type="button" size="sm" variant="outline" disabled={unwaive.isPending} onClick={() => unwaive.mutate(f.key, { onSuccess: onReport })}><Undo2 aria-hidden /> Remove acceptance</Button>
+        {failed ? <p role="alert" className="mt-1 text-destructive">{errorMessage(failed)}</p> : null}
+      </div>
+    );
+  }
+  if (!open) return <Button type="button" size="sm" variant="outline" className="mt-2" onClick={() => setOpen(true)}><Gavel aria-hidden /> Accept this finding</Button>;
+  return (
+    <div className="mt-2 space-y-2 rounded border p-2">
+      <Label htmlFor={`${id}-r`}>Why is this acceptable? (required)</Label>
+      <Textarea id={`${id}-r`} rows={3} maxLength={1000} value={reason} onChange={(e) => setReason(e.target.value)} aria-invalid={!!problem && reason.length > 0} aria-describedby={`${id}-h`} />
+      <p id={`${id}-h`} className="text-xs text-muted-foreground">{problem ?? "Others will read this. It is dated today."}</p>
+      <Label htmlFor={`${id}-o`}>Owner</Label>
+      <Input id={`${id}-o`} value={owner} maxLength={100} placeholder="owner" onChange={(e) => setOwner(e.target.value)} />
+      <div className="flex gap-2">
+        <Button type="button" size="sm" disabled={!!problem || waive.isPending} onClick={() => waive.mutate({ key: f.key, reason: reason.trim(), owner }, { onSuccess: (r) => { setOpen(false); setReason(""); onReport(r); } })}>
+          {waive.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden /> : <Gavel aria-hidden />} Accept finding
+        </Button>
+        <Button type="button" size="sm" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+      {failed ? <p role="alert" className="text-xs text-destructive">{errorMessage(failed)}</p> : null}
+    </div>
+  );
+}
+
+function Finding({ f, reportId, onReport }: { f: DesignFinding; reportId: string; onReport: (r: DesignReport) => void }) {
   return (
     <li className="rounded-lg border p-3 text-sm">
       <p className="font-medium">{f.title} <span className="ml-1 text-xs font-normal text-muted-foreground">{f.id} · {f.severity}{f.confidence === "approximate" ? " · approximate" : ""}{f.effect === "policy" ? " · needs your decision" : ""}</span></p>
@@ -52,11 +93,12 @@ function Finding({ f }: { f: DesignFinding }) {
       <p className="mt-1"><strong>Recommendation:</strong> {f.recommendation}</p>
       {f.trade_off ? <p className="mt-1 text-muted-foreground"><strong>Trade-off:</strong> {f.trade_off}</p> : null}
       <Evidence rows={f.evidence} />
+      <WaiverControls f={f} reportId={reportId} onReport={onReport} />
     </li>
   );
 }
 
-function Item({ item }: { item: ChecklistItem }) {
+function Item({ item, reportId, onReport }: { item: ChecklistItem; reportId: string; onReport: (r: DesignReport) => void }) {
   return (
     <li className="rounded-lg border p-3 text-sm">
       <p className="flex flex-wrap items-center gap-2 font-medium">
@@ -67,7 +109,7 @@ function Item({ item }: { item: ChecklistItem }) {
       <p className="mt-1">{item.summary}</p>
       {item.owner_to_state ? <p className="mt-1 text-muted-foreground"><strong>Only you can say:</strong> {item.owner_to_state}</p> : null}
       <Evidence rows={item.evidence} />
-      {item.findings.length > 0 && <ul className="mt-2 space-y-2">{item.findings.map((f) => <Finding key={f.key} f={f} />)}</ul>}
+      {item.findings.length > 0 && <ul className="mt-2 space-y-2">{item.findings.map((f) => <Finding key={f.key} f={f} reportId={reportId} onReport={onReport} />)}</ul>}
     </li>
   );
 }
@@ -113,13 +155,26 @@ function DiagramSection({ report }: { report: DesignReport }) {
   );
 }
 
-function ReportView({ report }: { report: DesignReport }) {
+function ComparisonSection({ c }: { c: Comparison }) {
+  const rows: [string, typeof c.new][] = [["New since the previous analysis", c.new], ["Fixed since the previous analysis", c.fixed]];
+  return (
+    <Section title="Since the previous analysis">
+      <p className="text-sm">{c.new.length} new, {c.fixed.length} fixed, {c.still_open.length} still open, {c.waived.length} accepted. Previous analysis: {formatDateTime(c.previous_analysed_at)}.</p>
+      {rows.filter(([, list]) => list.length > 0).map(([label, list]) => (
+        <div key={label} className="mt-2 text-sm"><h3 className="font-medium">{label}</h3><ul className="list-disc pl-5">{list.map((f) => <li key={f.key}>{f.title} <span className="text-xs text-muted-foreground">({f.rule_id})</span></li>)}</ul></div>
+      ))}
+    </Section>
+  );
+}
+
+function ReportView({ report, onReport }: { report: DesignReport; onReport: (r: DesignReport) => void }) {
   const a = report.availability;
   return (
     <div className="space-y-4">
       <Summary report={report} />
+      {report.comparison && <ComparisonSection c={report.comparison} />}
       <DiagramSection report={report} />
-      <Section title="Checklist"><ul className="space-y-2">{report.checklist.map((i) => <Item key={i.id} item={i} />)}</ul></Section>
+      <Section title="Checklist"><ul className="space-y-2">{report.checklist.map((i) => <Item key={i.id} item={i} reportId={report.id} onReport={onReport} />)}</ul></Section>
       <Section title="Trade-offs in this system">
         {report.trade_offs.length === 0 ? <p className="text-sm text-muted-foreground">No design choice was detected that a trade-off note applies to.</p> : (
           <ul className="space-y-3">{report.trade_offs.map((t) => (
@@ -137,7 +192,9 @@ function ReportView({ report }: { report: DesignReport }) {
             {a.single_points.length ? ` With ${a.single_points.join(" and ")} each at that level and in series, the whole is ${a.combined_percent_in_series}% (about ${a.combined_downtime_per_year} a year).` : ""}</p>
           <p className="mt-1 text-xs text-muted-foreground">{a.note}</p>
         </Section>)}
+      <Section title="Download"><DownloadControl label="Download analysis" path={`/system-design/analyses/${report.id}/export`} fallback="system-design-analysis" /></Section>
       <Section title="Limits of this analysis"><ul className="list-disc space-y-1 pl-5 text-sm">{report.limitations.map((l) => <li key={l}>{l}</li>)}</ul></Section>
+      <Section title="Sources and credits"><ul className="list-disc space-y-1 pl-5 text-sm">{CREDITS.map((x) => <li key={x}>{x}</li>)}</ul></Section>
     </div>
   );
 }
@@ -147,9 +204,29 @@ const FIELDS: { key: keyof ConstraintText; label: string; hint: string }[] = [
   { key: "availability", label: "Availability target (%)", hint: "For example 99.9" }, { key: "dataGb", label: "Data size (GB)", hint: "Current or expected" },
 ];
 
+function History({ onOpen, current }: { onOpen: (id: string) => void; current: string | null }) {
+  const history = useHistory();
+  const items = history.data?.items ?? [];
+  if (items.length === 0) return null;
+  return (
+    <Section title="Earlier analyses" className="mb-6">
+      <ul className="divide-y text-sm">
+        {items.slice(0, 8).map((h) => (
+          <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+            <span>{h.label} · {formatDateTime(h.analysed_at)} · {VERDICT_LABEL[h.verdict]} · {h.findings} findings{h.waived ? `, ${h.waived} accepted` : ""}</span>
+            <Button type="button" size="sm" variant="outline" disabled={h.id === current} onClick={() => onOpen(h.id)}>{h.id === current ? "Showing" : "Open"}</Button>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
 export function SystemDesignWorkspace() {
   const sources = useStandardsSources();
   const analyse = useDesignAnalysis();
+  const open = useOpenAnalysis();
+  const queryClient = useQueryClient();
   const [value, setValue] = useState("");
   const [text, setText] = useState<ConstraintText>({ users: "", rps: "", availability: "", dataGb: "" });
   const [report, setReport] = useState<DesignReport | null>(null);
@@ -164,8 +241,13 @@ export function SystemDesignWorkspace() {
     const parsed = parseConstraints(text);
     if ("problem" in parsed) { setError(parsed.problem); return; }
     setError(null); setReport(null);
-    analyse.mutate({ source, constraints: parsed.constraints }, { onSuccess: setReport, onError: (err) => setError(errorMessage(err)) });
+    analyse.mutate({ source, constraints: parsed.constraints }, {
+      onSuccess: (r) => { setReport(r); void queryClient.invalidateQueries({ queryKey: ["system-design-history"] }); },
+      onError: (err) => setError(errorMessage(err)),
+    });
   };
+  const show = (r: DesignReport) => { setReport(r); void queryClient.invalidateQueries({ queryKey: ["system-design-history"] }); };
+  const openOld = (id: string) => { setError(null); open.mutate(id, { onSuccess: setReport, onError: (err) => setError(errorMessage(err)) }); };
 
   return (
     <>
@@ -200,7 +282,8 @@ export function SystemDesignWorkspace() {
         {sources.error ? <p role="alert" className="text-sm text-destructive">{errorMessage(sources.error)}</p> : null}
       </form>
       <p role="alert" className="mb-3 min-h-5 text-sm text-destructive">{error}</p>
-      {report ? <ReportView report={report} /> : !analyse.isPending && <EmptyState title="No analysis yet" description="Choose a project and select Analyse design." />}
+      <History onOpen={openOld} current={report?.id ?? null} />
+      {report ? <ReportView report={report} onReport={show} /> : !analyse.isPending && <EmptyState title="No analysis yet" description="Choose a project and select Analyse design." />}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIAGRAM_NODE, layoutDiagram, parseConstraints, type DiagramNode } from "./system-design";
+import { DIAGRAM_NODE, layoutDiagram, parseConstraints, reasonProblem, type DiagramNode } from "./system-design";
 
 const blank = { users: "", rps: "", availability: "", dataGb: "" };
 const node = (id: string, tier: number): DiagramNode => ({ id, label: id, kind: "x", tier, basis: "stated" });
@@ -33,4 +33,12 @@ describe("layoutDiagram", () => {
     expect(new Set([...p.values()].map((v) => `${v.x},${v.y}`)).size).toBe(5);
   });
   it("handles no nodes", () => expect(layoutDiagram([]).size).toBe(0));
+});
+
+describe("reasonProblem", () => {
+  it("needs ten characters once spaces are collapsed", () => {
+    expect(reasonProblem("too short")).toMatch(/at least 10/);
+    expect(reasonProblem("   a    b   c   ")).toMatch(/at least 10/);
+    expect(reasonProblem("Local-only tool.")).toBeNull();
+  });
 });

@@ -381,3 +381,28 @@ def test_diagram_nodes_and_edges_are_inferred_and_consistent(tmp_path):
 def test_diagram_is_empty_with_a_reason_when_nothing_was_found(tmp_path):
     graph = make(tmp_path, {"README.md": "# x\n"})["diagram"]
     assert graph["nodes"] == [] and "nothing to draw" in graph["note"]
+
+
+def test_calls_through_a_client_object_are_found(tmp_path):
+    timed = (
+        "import httpx\n\ndef f():\n    with httpx.Client(timeout=5) as client:\n"
+        "        return client.post('https://example.invalid/x')\n"
+    )
+    report = make(tmp_path / "a", {"pyproject.toml": BARE, "app/c.py": timed})
+    assert item(report, "resilience")["status"] != "not_determinable"
+    assert "design.outbound_call_no_timeout" not in rules(report)
+    untimed = timed.replace("timeout=5", "")
+    bad = make(tmp_path / "b", {"pyproject.toml": BARE, "app/c.py": untimed})
+    lines = [
+        e["line"]
+        for f in bad["findings"]
+        if f["rule_id"] == "design.outbound_call_no_timeout"
+        for e in f["evidence"]
+    ]
+    assert lines == [4, 5]
+
+
+def test_client_like_names_without_a_client_are_ignored(tmp_path):
+    code = "def f(client):\n    return client.get('x')\n"
+    report = make(tmp_path, {"pyproject.toml": BARE, "app/c.py": code})
+    assert item(report, "resilience")["status"] == "not_determinable"
