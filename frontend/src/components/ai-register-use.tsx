@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { TierBadge } from "@/components/ai-register";
+import { DownloadControl, EvidencePanel } from "@/components/ai-register-evidence";
 import { PageHeader, QueryView, Section } from "@/components/common";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
@@ -108,7 +109,12 @@ function Assessment({ use: saved, reference }: { use: UseFull; reference: Refere
         </Section>
         <Checklist title="Guardrails" items={reference.guardrails} value={draft.guardrails} errors={errors} field="guardrails" onChange={(guardrails) => patch({ guardrails })} />
         <Checklist title="Override controls" items={reference.override_controls} value={draft.override_controls} errors={errors} field="override_controls" onChange={(override_controls) => patch({ override_controls })} />
+        <EvidencePanel use={saved} dirty={dirty} />
         <Decisions use={saved} reference={reference} dirty={dirty} />
+        <Section title="Download assessment" className="ag-card">
+          <DownloadControl label="Download assessment" path={`/ai-governance/uses/${saved.id}/export`} fallback="ai-use-assessment" />
+          {dirty && <p className="mt-1 text-xs">The document shows the saved assessment, not your unsaved changes.</p>}
+        </Section>
       </div>
     </>
   );

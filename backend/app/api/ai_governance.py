@@ -5,16 +5,18 @@ Free text goes through the privacy filter; prompts, code and secrets are never s
 import uuid
 from collections import Counter
 from datetime import date
+from typing import Literal
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.errors import AppError, bad_request, not_found
+from app.errors import AppError, bad_request, conflict, not_found
 from app.models import AiUse, AiUseDecision, Project, RepoAnalysis
-from app.services import privacy
+from app.services import exports, privacy
+from app.services.ai_governance import documents, evidence
 from app.services.ai_governance import reference as ref
 from app.services.ai_governance.scoring import INCOMPLETE, assess
 from app.services.ai_governance.starters import starters
@@ -66,6 +68,10 @@ class UsePatch(BaseModel):
     scores: dict[str, ScoreIn] | None = None
     guardrails: dict[str, bool] | None = None
     override_controls: dict[str, bool] | None = None
+
+
+class EvidenceApplyIn(BaseModel):
+    suggestion_ids: list[str] = Field(min_length=1, max_length=20)
 
 
 class DecisionIn(BaseModel):
@@ -427,3 +433,113 @@ def add_decision(use_id: uuid.UUID, body: DecisionIn, db: Session = Depends(get_
 def list_decisions(use_id: uuid.UUID, db: Session = Depends(get_db)):
     _get(db, use_id)
     return [_decision(d) for d in _decisions(db, use_id)]
+
+
+# ---------------------------------------------------------------- repository review evidence
+def _review_row(db: Session, use: AiUse) -> RepoAnalysis:
+    if use.repo_analysis_id is None:
+        raise conflict(
+            "This AI use is not linked to a repository analysis. Link one first.",
+            "no_repository_link",
+        )
+    row = db.get(RepoAnalysis, use.repo_analysis_id)
+    if row is None or row.review_status != "ready" or not row.review:
+        raise conflict(
+            "The linked repository analysis has no stored review yet.", "review_not_ready"
+        )
+    return row
+
+
+@router.get("/uses/{use_id}/review-evidence")
+def review_evidence(use_id: uuid.UUID, db: Session = Depends(get_db)):
+    """Suggested evidence text from the linked repository review. Suggests, never scores;
+    nothing is written."""
+    use = _get(db, use_id)
+    return evidence.build(_review_row(db, use), use)
+
+
+@router.post("/uses/{use_id}/review-evidence/apply")
+def apply_review_evidence(use_id: uuid.UUID, body: EvidenceApplyIn, db: Session = Depends(get_db)):
+    """Append the chosen evidence to each dimension's reason. Scores are never changed; the label
+    becomes 'verified_fact' only where it was 'unresolved'."""
+    use = _get(db, use_id)
+    built = evidence.build(_review_row(db, use), use)
+    by_id = {s["id"]: s for s in built["suggestions"]}
+    unknown = [i for i in body.suggestion_ids if i not in by_id]
+    if unknown:
+        raise _invalid("suggestion_ids", f"Unknown suggestion id(s): {', '.join(unknown)[:200]}.")
+    stamp = f"From repository review, {built['review_date'].isoformat()}"
+    scores = {k: dict(v) for k, v in use.scores.items()}
+    applied, skipped = [], []
+    for sid in dict.fromkeys(body.suggestion_ids):
+        s = by_id[sid]
+        entry = scores.get(s["dimension"])
+        if entry is None:
+            skipped.append({"id": sid, "reason": "dimension_not_scored"})
+            continue
+        addition = f"{stamp}: {s['evidence_text']}"
+        existing = entry.get("reason", "")
+        if f"{stamp}: {s['evidence_text'][:40]}" in existing:
+            skipped.append({"id": sid, "reason": "already_applied"})
+            continue
+        combined = f"{existing}\n\n{addition}" if existing.strip() else addition
+        truncated = len(combined) > MAX_REASON
+        if truncated:
+            room = MAX_REASON - len(existing) - 2 if existing.strip() else MAX_REASON
+            if room < 40:
+                skipped.append({"id": sid, "reason": "no_room_in_reason"})
+                continue
+            combined = combined[: MAX_REASON - 1] + "…"
+        entry["reason"] = combined
+        if entry.get("label", "unresolved") == "unresolved":
+            entry["label"] = "verified_fact"
+        scores[s["dimension"]] = entry
+        applied.append({"id": sid, "dimension": s["dimension"], "truncated": truncated})
+    use.scores = scores
+    _recompute(use)
+    db.commit()
+    db.refresh(use)
+    return {"applied": applied, "skipped": skipped, "use": _full(db, use)}
+
+
+# ---------------------------------------------------------------- Word and other exports
+Format = Literal["docx", "pdf", "pptx", "md"]
+MIME = {**exports.MIME, "md": "text/markdown; charset=utf-8"}
+DOWNLOAD_HEADERS = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+
+
+def _download(db: Session, fmt: str, title: str, subtitle: str, md: str) -> Response:
+    title, md = privacy.clean(db, title) or "", privacy.clean(db, md) or ""
+    try:
+        content = md.encode() if fmt == "md" else exports.render(fmt, title, md, subtitle)
+    except Exception as e:  # noqa: BLE001 - a document failure must not leak details
+        raise AppError(500, "export_failed", "The document could not be generated.") from e
+    name = exports.filename(title, fmt)
+    return Response(
+        content,
+        media_type=MIME[fmt],
+        headers={"Content-Disposition": f'attachment; filename="{name}"', **DOWNLOAD_HEADERS},
+    )
+
+
+@router.get("/export")
+def export_register(format: Format = Query(default="docx"), db: Session = Depends(get_db)):
+    """The register as a document: counts, a table of every AI use and overdue reviews."""
+    uses = list(db.scalars(select(AiUse).order_by(AiUse.name)))
+    latest, _ = _latest_by_use(db)
+    title, sub, md = documents.register_document(
+        summary(db), [(u, assess(u.scores)) for u in uses], latest, date.today()
+    )
+    return _download(db, format, title, sub, md)
+
+
+@router.get("/uses/{use_id}/export")
+def export_use(
+    use_id: uuid.UUID, format: Format = Query(default="docx"), db: Session = Depends(get_db)
+):
+    """One AI use assessment as a document."""
+    use = _get(db, use_id)
+    title, sub, md = documents.use_document(
+        use, assess(use.scores), _decisions(db, use.id), date.today()
+    )
+    return _download(db, format, title, sub, md)

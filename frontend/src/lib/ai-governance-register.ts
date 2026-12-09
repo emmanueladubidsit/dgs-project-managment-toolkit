@@ -2,7 +2,8 @@
 // helpers the assessment page needs. The server is authoritative; the helpers only give a live preview while
 // the owner is editing and never guess a tier (fewer than ten scores is always "incomplete").
 import { useQuery } from "@tanstack/react-query";
-import { api } from "./api";
+import { api, ApiError } from "./api";
+import { saveBlob } from "./design-word";
 import { useAction } from "./queries";
 
 export type TierId = "low" | "moderate" | "high" | "very_high" | "incomplete";
@@ -178,3 +179,68 @@ export const LIBRARY_LINKS = {
   criticality: { id: "criticality-and-gates", label: "Criticality and gates" },
   autonomy: { id: "autonomy-boundaries", label: "Autonomy boundaries" },
 } as const;
+
+// ---------------------------------------------------------------- repository review evidence and exports (slice 3)
+export type AgentSetupStatus = "tooling_detected" | "none_detected" | "no_agent_setup_section";
+export type SuggestedDirection = "raises" | "informational";
+export interface EvidenceRule { rule_id: string; findings: number; occurrences: number }
+export interface EvidenceSuggestion {
+  id: string; dimension: string; dimension_name: string; evidence_text: string; evidence_label: "verified_fact"; source: string;
+  suggested_direction: SuggestedDirection; rules: EvidenceRule[]; paths?: string[]; paths_total?: number;
+  tools?: { tool: string | null; label: string | null; files: unknown }[];
+}
+export interface ReviewEvidence {
+  ai_use_id: string; repo_analysis_id: string; review_taken_at: string; review_date: string; writes_nothing: true; numeric_score_suggested: false;
+  note: string; agent_setup_status: AgentSetupStatus; status_text: string | null; staleness_note: string | null; suggestions: EvidenceSuggestion[];
+}
+export type SkipReason = "dimension_not_scored" | "already_applied" | "no_room_in_reason";
+export interface EvidenceApplyResult {
+  applied: { id: string; dimension: string; truncated: boolean }[];
+  skipped: { id: string; reason: SkipReason }[];
+  use: UseFull;
+}
+export type ExportFormat = "docx" | "md" | "pdf" | "pptx";
+export const EXPORT_FORMATS: { id: ExportFormat; label: string }[] = [
+  { id: "docx", label: "Word (.docx)" }, { id: "md", label: "Markdown (.md)" }, { id: "pdf", label: "PDF (.pdf)" }, { id: "pptx", label: "PowerPoint (.pptx)" },
+];
+export const MAX_EVIDENCE_SUGGESTIONS = 20;
+
+export const useAiReviewEvidence = (id: string, enabled: boolean) =>
+  useQuery({ queryKey: [K, "review-evidence", id], queryFn: () => api<ReviewEvidence>(`/ai-governance/uses/${id}/review-evidence`), enabled: enabled && !!id, retry: false });
+/** Apply is never retried automatically: it appends text to the saved assessment. */
+export const useApplyReviewEvidence = (id: string) =>
+  useAction((suggestion_ids: string[]) => api<EvidenceApplyResult>(`/ai-governance/uses/${id}/review-evidence/apply`, { method: "POST", body: { suggestion_ids } }),
+    { silent: true });
+/** Links (or unlinks, with null) a repository analysis; the use is saved separately from the scores. */
+export const useLinkAiRepo = (id: string) =>
+  useAction((repo_analysis_id: string | null) => api<UseFull>(`/ai-governance/uses/${id}`, { method: "PATCH", body: { repo_analysis_id } }),
+    { success: "Repository analysis link saved.", silent: true });
+
+export const SKIP_TEXT: Record<SkipReason, string> = {
+  dimension_not_scored: "Score that dimension first, save, then add this evidence.",
+  already_applied: "This evidence is already in the reason.",
+  no_room_in_reason: "The reason has no room left for it.",
+};
+
+/** The filename from a Content-Disposition header, or a fallback built from the chosen format. */
+export function filenameFrom(header: string | null, fallback: string, format: ExportFormat): string {
+  const m = header?.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+  let name = "";
+  try { name = m ? decodeURIComponent(m[1]).trim() : ""; } catch { name = m?.[1]?.trim() ?? ""; }
+  name = name.replace(/[\\/]/g, "-");
+  return name || `${fallback}.${format}`;
+}
+
+/** Downloads a server-made document. Uses fetch directly because the response is a file, not JSON. */
+export async function downloadAiDocument(path: string, format: ExportFormat, fallback: string): Promise<string> {
+  let res: Response;
+  try { res = await fetch(`/api${path}?format=${format}`); }
+  catch { throw new ApiError(0, "network_error", "Cannot reach the workspace server. Is the backend running?"); }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new ApiError(res.status, data?.error?.code ?? "error", data?.error?.message ?? "The document could not be made.", data?.error?.details);
+  }
+  const name = filenameFrom(res.headers.get("Content-Disposition"), fallback, format);
+  saveBlob(name, await res.blob());
+  return name;
+}

@@ -1,7 +1,7 @@
 # ADR 0022 — AI governance register and reference library (learning from two public playbooks)
 
 - **Status:** Accepted · 8 December 2026 · owner approved all three slices; summaries in our own words with attribution; themes and font scoped to this section first (answers recorded below)
-- **Implementation:** Slices 1 and 2 implemented, awaiting owner acceptance; slice 3 not started
+- **Implementation:** Slices 1, 2 and 3 implemented, awaiting owner acceptance
 - **Builds on:** ADR 0004 (knowledge table), 0006/0007 (AI optional, no faked AI), 0012 (Claude layers), 0019 (agent-setup review, verdicts, waivers), 0021 (collaboration rules)
 
 ## Context

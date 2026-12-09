@@ -109,7 +109,7 @@ Then open **http://localhost:3010**.
   `.editorconfig`, pinned dependencies, splitting large files, standard layout and owner-only security advice), and previews the
   `engineering-standards` folder a coding agent would follow. Apply writes one new folder (and ticked pointer files if absent) only after an explicit confirmation, and Undo removes only unedited files
   ([ADR 0020](docs/DECISIONS/0020-project-standards-adoption.md)). No migration.
-- **AI governance reference library and AI use register** *(slices 1 and 2 implemented; awaiting owner acceptance; slice 3 not started)* — fifteen
+- **AI governance reference library and AI use register** *(slices 1, 2 and 3 implemented; awaiting owner acceptance)* — fifteen
   short summaries, in our own words and with attribution (CC BY 4.0), of chapters of a public AI governance playbook, each with a
   "Use it here" note; search, group and level filters, a contents list with an "N of M entries" counter, a Credits page, and
   section-only Theme (default or high contrast) and Density options. Read-only, no network, no migration, no new dependency
@@ -117,6 +117,7 @@ Then open **http://localhost:3010**.
   The **AI use register** (`/ai-governance/register`) records each AI use, scores ten criticality dimensions (1 to 5, with
   evidence labels and reasons), shows a tier only when all ten are scored, tracks guardrails and override controls, and keeps an
   append-only history of decisions. It is advisory and enforces nothing; the tier bands come from a UK public-sector playbook.
+  An AI use linked to a repository analysis can show **suggested evidence from the review** (rule-based, never scored automatically; you tick what to add to a reason), and an assessment or the whole register can be downloaded as Word, Markdown, PDF or PowerPoint (rule-generated, no AI).
 - **Image to prompt** *(backend implemented; interface in progress, awaiting owner acceptance)* — drop
   or paste an image, read its text locally (bundled OCR, no network) or with your AI service's vision
   (opt-in, confirmed if remote), add your thoughts and build a prompt from a template. Nothing is

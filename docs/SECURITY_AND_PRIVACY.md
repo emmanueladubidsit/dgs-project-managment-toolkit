@@ -340,6 +340,17 @@ The fifth review category reads the agent configuration of a reviewed repository
 - **Residual:** no sign-in, so anyone who can reach the localhost API can edit the register; the register is advisory and
   enforces nothing in the AI features it describes.
 
+### Slice 3: review evidence and exports
+
+- **Evidence from the repository review** reads only the stored review's rule ids, counts and file paths. The evidence text is
+  fixed wording in this workspace; no finding title, explanation, file content or secret value is copied. It is labelled
+  `verified_fact` with the source `repository review (rule ids)`. It suggests and never scores; the apply route changes only
+  reason text (and an `unresolved` label), never a score, and each chosen suggestion is validated before anything is written.
+- **Exports** (Word, PDF, PowerPoint, Markdown) are built by fixed rules from the register and pass the privacy filter (secret
+  redaction, name masking). They hold no prompts and no repository file contents. They carry the caveats that the bands are from a UK
+  public-sector playbook and not a standard for this organisation, and that the register is advisory. They are attachments with
+  `nosniff`, `no-store` and a slugged ASCII filename; nothing is stored.
+
 ## Project standards adoption (ADR 0020, slices 1 and 2)
 
 Slice 1 adds `POST /api/standards/recommend` and `/preview` and the `/standards` page. They **never write into a project

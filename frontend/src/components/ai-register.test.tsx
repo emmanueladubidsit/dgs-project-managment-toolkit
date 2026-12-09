@@ -66,10 +66,11 @@ const summary = (o: Partial<Summary> = {}): Summary => ({
   uses_without_decision: [{ id: "u1", name: "Claude Code" }], weak_evidence: { uses_affected: 1, scores_affected: 3 }, as_of: "2026-12-08", ...o,
 });
 
-type Handlers = { uses?: UseRow[]; use?: UseFull; decisions?: Decision[]; patch?: () => unknown; decide?: () => unknown; create?: () => unknown };
+type Handlers = { uses?: UseRow[]; use?: UseFull; decisions?: Decision[]; patch?: () => unknown; decide?: () => unknown; create?: () => unknown; extra?: (path: string, m: string, body?: unknown) => unknown };
 function serve(h: Handlers = {}) {
-  apiMock.mockImplementation(async (path: string, opts?: { method?: string }) => {
+  apiMock.mockImplementation(async (path: string, opts?: { method?: string; body?: unknown }) => {
     const m = opts?.method ?? "GET";
+    if (h.extra) { const r = h.extra(path, m, opts?.body); if (r !== undefined) return r; }
     if (path === "/ai-governance/reference") return REF;
     if (path === "/ai-governance/summary") return summary();
     if (path === "/ai-governance/uses/starters") return { saves_nothing: true, starters: [{ name: "Optional AI assistant", description: "Answers questions.", kind: "workspace_feature", capability_class: "generative", suggested_autonomy_level: 2, autonomy_level: null, project_id: null, repo_analysis_id: null, scores: {}, guardrails: {}, override_controls: {}, status: "draft", saved: false }] };
@@ -377,5 +378,170 @@ describe("credits page", () => {
   it("still renders", () => {
     renderWithProviders(<AiGovernanceCredits />);
     expect(screen.getByRole("heading", { level: 1, name: "Credits and licences" })).toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------- slice 3: review evidence and exports
+import type { EvidenceApplyResult, ReviewEvidence } from "@/lib/ai-governance-register";
+
+const sug = (o: Record<string, unknown> = {}) => ({
+  id: "permissions_unbounded", dimension: "irreversibility", dimension_name: "Dimension 7", evidence_text: "Allow rules let an agent run any command.",
+  evidence_label: "verified_fact", source: "repository review (rule ids)", suggested_direction: "raises",
+  rules: [{ rule_id: "agent_setup.permission_wildcard", findings: 2, occurrences: 3 }], paths: ["a/1", "a/2", "a/3", "a/4", "a/5"], paths_total: 8, ...o,
+});
+const evidence = (o: Partial<ReviewEvidence> = {}): ReviewEvidence => ({
+  ai_use_id: "u1", repo_analysis_id: "r1", review_taken_at: "2026-12-05T10:00:00Z", review_date: "2026-12-05", writes_nothing: true, numeric_score_suggested: false,
+  note: "n", agent_setup_status: "tooling_detected", status_text: null, staleness_note: null,
+  suggestions: [
+    { id: "tooling_detected", dimension: "autonomy_level", dimension_name: "Dimension 6", evidence_text: "Tooling detected (Claude Code).", evidence_label: "verified_fact", source: "s", suggested_direction: "informational", rules: [], tools: [{ tool: "claude", label: "Claude Code", files: 2 }] },
+    sug(),
+  ] as never, ...o,
+});
+const makeUse = use;
+const linked = (o: Partial<UseFull> = {}) => makeUse({ repo_analysis_id: "r1", ...o });
+const evServe = (ev: () => unknown, apply?: (b: unknown) => unknown, u: UseFull = linked()) =>
+  serve({ use: u, extra: (path, m, body) => {
+    if (path === "/ai-governance/uses/u1/review-evidence") return ev();
+    if (path === "/ai-governance/uses/u1/review-evidence/apply" && m === "POST") return apply?.(body);
+    if (path === "/repo-analyses") return [
+      { id: "r1", url: "", owner: "o", repo: "shop", status: "done", review_status: "ready", source_label: null, created_at: "2026-12-01T00:00:00Z" },
+      { id: "r2", url: "", owner: "o", repo: "pending", status: "analysing", review_status: "pending", source_label: null, created_at: "2026-12-01T00:00:00Z" }];
+    return undefined;
+  } });
+
+describe("repository review evidence panel", () => {
+  it("unlinked: explains and links a finished analysis", async () => {
+    evServe(() => { throw new Error("no"); }, undefined, use());
+    const user = userEvent.setup();
+    renderUse();
+    expect(await screen.findByText(/not linked to a repository analysis/)).toBeInTheDocument();
+    const select = await screen.findByLabelText("Repository analysis");
+    expect(within(select).queryByText(/pending/)).not.toBeInTheDocument();
+    await user.selectOptions(select, "r1");
+    await user.click(screen.getByRole("button", { name: /Link analysis/ }));
+    await waitFor(() => expect(calls("/ai-governance/uses/u1", "PATCH")).toHaveLength(1));
+    expect((calls("/ai-governance/uses/u1", "PATCH")[0][1] as { body: unknown }).body).toEqual({ repo_analysis_id: "r1" });
+    expect(calls("/ai-governance/uses/u1/review-evidence", "GET")).toHaveLength(0);
+  });
+
+  it("groups suggestions, states no score changes, shows icons text, rules and path overflow", async () => {
+    evServe(() => evidence({ staleness_note: "The review was taken before this use changed." }));
+    renderUse();
+    expect(await screen.findByText("Suggestions only — no score is changed.")).toBeInTheDocument();
+    expect(screen.getByText(/before this use changed/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Dimension 6" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Dimension 7" })).toBeInTheDocument();
+    expect(screen.getAllByText("Verified fact (rule-based)")).toHaveLength(2);
+    expect(screen.getByText("Raises concern")).toBeInTheDocument();
+    expect(screen.getByText("Informational")).toBeInTheDocument();
+    expect(screen.getByText(/agent_setup.permission_wildcard \(3\)/)).toBeInTheDocument();
+    expect(screen.getByText(/and 3 more/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Allow rules let an agent run any command.")).not.toBeChecked();
+  });
+
+  it.each([
+    ["none_detected", "No AI-agent tooling was detected in the linked repository review."],
+    ["no_agent_setup_section", "The linked review has no agent setup section. Run the review again."],
+  ])("%s shows its status text and no checklist", async (status, text) => {
+    evServe(() => evidence({ agent_setup_status: status as never, status_text: text, suggestions: [] }));
+    renderUse();
+    expect(await screen.findByText(new RegExp(text.slice(0, 30)))).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add selected as evidence/ })).not.toBeInTheDocument();
+  });
+
+  it("explains 409 review_not_ready and no_repository_link plainly", async () => {
+    evServe(() => { throw new ApiError(409, "review_not_ready", "x"); });
+    renderUse();
+    expect(await screen.findByText(/has no stored review yet/)).toBeInTheDocument();
+  });
+  it("explains no_repository_link", async () => {
+    evServe(() => { throw new ApiError(409, "no_repository_link", "x"); });
+    renderUse();
+    expect(await screen.findByText(/no longer linked/)).toBeInTheDocument();
+  });
+
+  it("posts only the ticked ids, reports applied/skipped/truncated and moves focus to the result", async () => {
+    const result: EvidenceApplyResult = {
+      applied: [{ id: "permissions_unbounded", dimension: "irreversibility", truncated: true }],
+      skipped: [{ id: "tooling_detected", reason: "dimension_not_scored" }], use: linked(),
+    };
+    evServe(() => evidence(), () => result);
+    const user = userEvent.setup();
+    renderUse();
+    await user.click(await screen.findByLabelText("Tooling detected (Claude Code)."));
+    await user.click(screen.getByLabelText("Allow rules let an agent run any command."));
+    await user.click(screen.getByRole("button", { name: /Add selected as evidence \(2\)/ }));
+    await waitFor(() => expect(calls("/ai-governance/uses/u1/review-evidence/apply", "POST")).toHaveLength(1));
+    expect((calls("/ai-governance/uses/u1/review-evidence/apply", "POST")[0][1] as { body: unknown }).body).toEqual({ suggestion_ids: ["tooling_detected", "permissions_unbounded"] });
+    const box = await screen.findByRole("status", { name: "Result of adding evidence" });
+    expect(box).toHaveTextContent("1 added, 1 skipped. Scores were not changed.");
+    expect(box).toHaveTextContent(/shortened to fit/);
+    expect(box).toHaveTextContent(/Score that dimension first/);
+    await waitFor(() => expect(box).toHaveFocus());
+  });
+
+  it.each([["already_applied", /already in the reason/], ["no_room_in_reason", /no room left/]])("shows skip reason %s", async (reason, re) => {
+    evServe(() => evidence(), () => ({ applied: [], skipped: [{ id: "permissions_unbounded", reason }], use: linked() }));
+    const user = userEvent.setup();
+    renderUse();
+    await user.click(await screen.findByLabelText("Allow rules let an agent run any command."));
+    await user.click(screen.getByRole("button", { name: /Add selected as evidence/ }));
+    expect(await screen.findByText(re)).toBeInTheDocument();
+  });
+
+  it("is disabled while there are unsaved changes", async () => {
+    evServe(() => evidence());
+    const user = userEvent.setup();
+    renderUse();
+    await user.click(await screen.findByLabelText("Allow rules let an agent run any command."));
+    await user.type(screen.getByLabelText("Name (required)"), "x");
+    expect(screen.getByRole("button", { name: /Add selected as evidence/ })).toBeDisabled();
+    expect(screen.getByText(/Save first, evidence is added to the saved assessment/)).toBeInTheDocument();
+  });
+});
+
+describe("document downloads", () => {
+  const fetchMock = vi.fn();
+  let clicked: string[];
+  beforeEach(() => {
+    fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); clicked = [];
+    URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn();
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download); });
+  });
+  const file = (name: string) => new Response(new Blob(["x"]), { status: 200, headers: { "Content-Disposition": `attachment; filename="${name}"` } });
+
+  it("assessment download defaults to docx, uses the server filename, and notes no AI", async () => {
+    evServe(() => evidence());
+    fetchMock.mockResolvedValue(file("claude-code.docx"));
+    const user = userEvent.setup();
+    renderUse();
+    expect(await screen.findByText("Rule-generated summary; not reviewed by AI.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Download assessment" }));
+    await waitFor(() => expect(clicked).toEqual(["claude-code.docx"]));
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-governance/uses/u1/export?format=docx");
+  });
+
+  it("uses the chosen format and a fallback filename when the header is missing", async () => {
+    evServe(() => evidence());
+    fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
+    const user = userEvent.setup();
+    renderUse();
+    await user.selectOptions(await screen.findByLabelText("Format"), "pdf");
+    await user.click(screen.getByRole("button", { name: "Download assessment" }));
+    await waitFor(() => expect(clicked).toEqual(["ai-use-assessment.pdf"]));
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-governance/uses/u1/export?format=pdf");
+  });
+
+  it("register summary download and a plain error message", async () => {
+    serve();
+    fetchMock.mockResolvedValueOnce(file("register.pptx")).mockResolvedValueOnce(new Response(JSON.stringify({ error: { code: "export_failed", message: "The document could not be generated." } }), { status: 500 }));
+    const user = userEvent.setup();
+    renderWithProviders(<AiRegisterPage />);
+    await user.selectOptions(await screen.findByLabelText("Format"), "pptx");
+    await user.click(screen.getByRole("button", { name: "Download register summary" }));
+    await waitFor(() => expect(clicked).toEqual(["register.pptx"]));
+    expect(fetchMock).toHaveBeenCalledWith("/api/ai-governance/export?format=pptx");
+    await user.click(screen.getByRole("button", { name: "Download register summary" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The document could not be generated.");
   });
 });

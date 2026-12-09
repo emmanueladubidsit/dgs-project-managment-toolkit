@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, CircleAlert, CircleDashed, OctagonAlert, P
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { DownloadControl } from "@/components/ai-register-evidence";
 import { EmptyState, PageHeader, QueryView, Section } from "@/components/common";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,7 @@ export function AiRegister() {
         {creating && <NewUseForm onDone={() => setCreating(false)} />}
         {starters.isSuccess && <Templates drafts={drafts} onClose={() => starters.reset()} />}
         <SummaryStrip />
+        <Section title="Download register summary" className="ag-card"><DownloadControl label="Download register summary" path="/ai-governance/export" fallback="ai-use-register-summary" /></Section>
         <Section title="AI uses" className="ag-card">
           <QueryView query={uses}>
             {(rows) => rows.length === 0

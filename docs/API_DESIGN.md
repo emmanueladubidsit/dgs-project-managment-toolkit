@@ -786,7 +786,26 @@ as "workspace scale, inspired by the AI Capability Governance playbook (CC BY 4.
 | `POST` | `/api/ai-governance/uses/{id}/decisions` | Append a decision (201). There is no update or delete route for a decision |
 | `GET` | `/api/ai-governance/uses/{id}/decisions` | History, newest first |
 | `GET` | `/api/ai-governance/summary` | Counts by tier and by latest outcome, overdue reviews, uses without a decision, weak-evidence counts |
+| `GET` | `/api/ai-governance/uses/{id}/review-evidence` | Evidence suggestions from the linked repository review (slice 3). Suggests, never scores; writes nothing. `409 no_repository_link` if the use has no `repo_analysis_id`, `409 review_not_ready` if the analysis has no stored review, `404` for an unknown use |
+| `POST` | `/api/ai-governance/uses/{id}/review-evidence/apply` | Body `{suggestion_ids: [..]}` (1 to 20). Appends the chosen evidence to each dimension's reason; unknown id gives `422` and nothing changes |
+| `GET` | `/api/ai-governance/uses/{id}/export?format=docx` | One assessment as a document (`docx` default, `pdf`, `pptx`, `md`); other values give `422` |
+| `GET` | `/api/ai-governance/export?format=docx` | The register summary as a document (same formats) |
 | `POST` | `/api/ai-governance/uses/starters` | Returns (does not save) five unscored draft templates for this workspace's own AI features |
+
+**Review evidence (slice 3).** The response has `agent_setup_status` (`tooling_detected`, `none_detected` with the text "No
+AI-agent tooling was detected...", or `no_agent_setup_section` for a review generated before that category), `review_taken_at`,
+`review_date`, `staleness_note` (set when the review is older than the use's last change), `numeric_score_suggested: false`,
+and `suggestions`. Each suggestion has `id` (a family: `tooling_detected`, `permissions_unbounded`, `prompts_disabled`,
+`constraint_not_enforced`, `hooks_missing_script`, `mcp_unpinned`, `secrets_in_config`, `sensitive_files`, `instruction_risk`,
+`instruction_conflict`, `setup_hygiene`), `dimension`, `evidence_text` (this workspace's wording), `evidence_label`
+(`verified_fact`), `source` (`repository review (rule ids)`), `suggested_direction` (`raises` or `informational`), `rules`
+(rule id, findings, occurrences) and up to 5 `paths` with `paths_total`. No score is suggested. Apply returns
+`{applied: [{id, dimension, truncated}], skipped: [{id, reason}], use}`: the text is added after the existing reason as
+"From repository review, <date>: ...", never replacing it; the label becomes `verified_fact` only if it was `unresolved`; scores
+are never changed; the tier is recomputed. A reason is cut at 500 characters with a visible "…" (`truncated: true`). A
+dimension that is not yet scored is `skipped` (`dimension_not_scored`), as is text already applied (`already_applied`) or a
+reason with no room (`no_room_in_reason`). Exports are rule-generated (no AI), pass the privacy filter, and download as
+attachments with `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` and an ASCII filename.
 
 A use: `name` (1 to 120), `description` (2,000), `kind` (`workspace_feature`, `agent_on_project`, `external_tool`, `other`),
 `project_id` and `repo_analysis_id` (optional; must exist; set to null if that row is later deleted), `capability_class`
