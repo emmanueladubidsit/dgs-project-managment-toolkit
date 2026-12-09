@@ -109,6 +109,13 @@ Then open **http://localhost:3010**.
   `.editorconfig`, pinned dependencies, splitting large files, standard layout and owner-only security advice), and previews the
   `engineering-standards` folder a coding agent would follow. Apply writes one new folder (and ticked pointer files if absent) only after an explicit confirmation, and Undo removes only unedited files
   ([ADR 0020](docs/DECISIONS/0020-project-standards-adoption.md)). No migration.
+- **System design analysis** *(slices 1 and 2 implemented — model, checklist, report page, diagram, trade-offs; awaiting owner acceptance; slice 3
+  not started)* — reads a connected project or folder and describes the system design it appears to have: a 13-item checklist
+  (instances, scaling, load balancing, health checks, databases, caching, API design and protocols, authentication,
+  authorisation, security, resilience, observability), findings with recommendations, an inferred architecture diagram with a text
+  alternative, trade-off notes only for choices it detected, and availability arithmetic on figures you supply. Every claim is
+  labelled stated, inferred or not determinable; there is no overall score. Reading only, no migration, no new dependency
+  ([ADR 0023](docs/DECISIONS/0023-system-design-analysis.md), [rules](docs/SYSTEM_DESIGN_RULES.md)).
 - **AI governance reference library and AI use register** *(slices 1, 2 and 3 implemented; awaiting owner acceptance)* — fifteen
   short summaries, in our own words and with attribution (CC BY 4.0), of chapters of a public AI governance playbook, each with a
   "Use it here" note; search, group and level filters, a contents list with an "N of M entries" counter, a Credits page, and

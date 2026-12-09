@@ -8,7 +8,7 @@ from pathlib import Path
 
 from app.services.repo_analyzer import facts as facts_mod
 from app.services.repo_analyzer.review import verdict
-from app.services.system_design import checklist, detect
+from app.services.system_design import checklist, detect, diagram, tradeoffs
 from app.services.system_design.rules import classify
 
 ANALYSIS_VERSION = 1
@@ -85,6 +85,8 @@ def analyse(
         },
         "checklist": items,
         "findings": findings,
+        "trade_offs": tradeoffs.build(model),
+        "diagram": diagram.build(model),
         "verdict": verdict.verdict(findings),
         "summary": {"by_status": status_counts, "findings": len(findings)},
         "constraints": owner,

@@ -25,6 +25,7 @@ from app.api import (
     reports,
     standards,
     system,
+    system_design,
     tasks,
     tracker,
     voice,
@@ -142,5 +143,6 @@ for module in (
     design_ai,
     standards,
     ai_governance,
+    system_design,
 ):
     app.include_router(module.router, prefix="/api")

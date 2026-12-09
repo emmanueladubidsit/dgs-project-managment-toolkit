@@ -847,3 +847,15 @@ Returns 503 `transcription_unavailable` when no provider is configured — nothi
 frame) and BMP by signature, at most 10 MB (the guard refuses a declared body over 11 MB with 413).
 
 To regenerate this table: `curl -s localhost:8010/openapi.json` and list `paths`.
+
+## System design analysis (ADR 0023, slice 2)
+
+| Method | Path | Purpose |
+|---|---|---|
+| `POST` | `/api/system-design/analyse` | Analyses a connected project, registered folder or stored local analysis and returns the report. Reads only; stores nothing |
+
+Body: `{ source: { kind: "project" | "folder" | "analysis", id }, constraints?: { users?, requests_per_second?, availability_target_percent?, data_gb? } }`.
+Every constraint is optional and positive; `availability_target_percent` must be below 100. Response: `{ source, version, generated_at,
+model, checklist[13], findings[], trade_offs[], diagram: { nodes, edges, note }, verdict, summary, constraints, availability, limitations }`.
+Status values are `present`, `partial`, `missing`, `not_determinable`; basis values are `stated`, `inferred`, `unknown`. Refusals use the
+standard error shape (`422` for invalid input or an unreadable folder, `404` for an unknown source). The server never returns a folder path.

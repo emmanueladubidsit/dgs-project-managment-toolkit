@@ -336,3 +336,48 @@ def test_database_finding_points_at_deployment_files(tmp_path):
         if f["rule_id"] == "design.single_database_instance"
     )
     assert [e["path"] for e in found["evidence"]] == ["docker-compose.yml"]
+
+
+DB_FILES = {
+    "pyproject.toml": "[project]\nname='x'\nversion='1'\ndependencies=['fastapi','psycopg2','redis','celery','pyjwt']\n",
+    "app/main.py": API + "import requests\nrequests.get('https://example.invalid', timeout=3)\n",
+    "docker-compose.yml": "services:\n  db:\n    image: postgres:17\n  lb:\n    image: nginx\n",
+}
+
+
+def test_trade_offs_only_for_detected_choices(tmp_path):
+    empty = make(tmp_path / "a", {"README.md": "# x\n"})
+    assert empty["trade_offs"] == []
+    full = make(tmp_path / "b", DB_FILES)
+    ids = {n["id"] for n in full["trade_offs"]}
+    assert {
+        "api_style",
+        "data_model",
+        "cache_update",
+        "async",
+        "outbound",
+        "session_token",
+        "balancing",
+    } <= ids
+    assert "realtime" not in ids
+    note = next(n for n in full["trade_offs"] if n["id"] == "session_token")
+    assert "JWT" in note["reading"] and len(note["options"]) == 2 and note["basis"] == "inferred"
+
+
+def test_diagram_nodes_and_edges_are_inferred_and_consistent(tmp_path):
+    report = make(tmp_path, DB_FILES)
+    graph = report["diagram"]
+    ids = {n["id"] for n in graph["nodes"]}
+    assert {"app", "clients", "external"} <= ids
+    assert any(n["label"] == "PostgreSQL" for n in graph["nodes"])
+    assert all(
+        e["source"] in ids and e["target"] in ids and e["basis"] == "inferred"
+        for e in graph["edges"]
+    )
+    assert any(e["kind"] == "async" for e in graph["edges"])  # the queue
+    assert [e["target"] for e in graph["edges"] if e["source"] == "clients"] == ["balancer:nginx"]
+
+
+def test_diagram_is_empty_with_a_reason_when_nothing_was_found(tmp_path):
+    graph = make(tmp_path, {"README.md": "# x\n"})["diagram"]
+    assert graph["nodes"] == [] and "nothing to draw" in graph["note"]

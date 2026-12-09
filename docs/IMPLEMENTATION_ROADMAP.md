@@ -19,6 +19,11 @@ Last updated: **8 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 9 December 2026 — ADR 0023 slice 2 (system design report page, diagram, trade-offs)
+
+- **Built:** `tradeoffs.py`, `diagram.py`, `POST /api/system-design/analyse`, the `/system-design` page, a lazy React Flow diagram with a text list alternative, owner constraint fields and a navigation entry. 30 backend and 15 frontend tests for slices 1 and 2; frontend suite 392 passed, 15 skipped; lint, type check and production build clean.
+- **Not done:** nothing checked in a browser; ClamAV still not installed (no external code fetched); persistence, waivers, comparison and exports are slice 3. The detector misses calls made through a client object.
+
 ### 9 December 2026 — ADR 0023 slice 1 (system design model and checklist)
 
 - **Accepted; slice 1 built:** the owner answered yes to all four questions. New `backend/app/services/system_design/` (rules, detection, checklist, availability arithmetic, `analyse`), `docs/SYSTEM_DESIGN_RULES.md` (generated), `backend/tests/test_system_design.py` (25 tests on synthetic repositories). Run on this repository as a check: it found a single Postgres container, in-memory state, unversioned endpoints and no metrics, but missed outbound calls through a client object. Two false positives found and fixed. No endpoint, page or migration yet (slices 2 and 3).

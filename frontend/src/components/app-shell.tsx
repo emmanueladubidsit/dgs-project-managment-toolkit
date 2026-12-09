@@ -1,7 +1,7 @@
 "use client";
 import {
   BarChart3, BookOpen, CalendarDays, CheckSquare, FileText, FolderKanban, LayoutDashboard, LayoutTemplate, Library,
-  ClipboardCheck, GitBranch, ImageIcon, Menu, Mic, Moon, Palette, Plus, Scale, Settings, Sparkles, Sun, Target,
+  ClipboardCheck, GitBranch, ImageIcon, Menu, Mic, Moon, Network, Palette, Plus, Scale, Settings, Sparkles, Sun, Target,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -40,6 +40,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
       { href: "/documents", label: "Documents & Artefacts", icon: FileText },
       { href: "/repo-analyzer", label: "Repository analyzer", icon: GitBranch },
       { href: "/standards", label: "Project standards", icon: ClipboardCheck },
+      { href: "/system-design", label: "System design", icon: Network },
       { href: "/ai-governance", label: "AI governance", icon: Scale },
       { href: "/image-prompt", label: "Image to prompt", icon: ImageIcon },
       { href: "/design-systems", label: "Design systems", icon: Palette },

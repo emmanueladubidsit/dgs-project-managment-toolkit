@@ -1,7 +1,7 @@
 # ADR 0023 — System design analysis (learning from public system-design resources)
 
 - **Status:** Accepted · 9 December 2026 · owner answered yes to all four questions (three slices, evidenced trade-offs only, ClamAV, primer ideas-only, owner-supplied scale and availability targets)
-- **Implementation:** Slice 1 implemented, awaiting owner acceptance. Slices 2 and 3 not started.
+- **Implementation:** Slices 1 and 2 implemented, awaiting owner acceptance. Slice 3 not started.
 - **Builds on:** ADR 0014 (code map), 0015 (local repository reader, exports), 0019 (rules, verdicts, waivers), 0022 (evidence labels)
 
 ## Context
@@ -127,3 +127,11 @@ container, process-local state in `standards_adoption/source.py`, unversioned en
 **misses** outbound calls made through a client object (`client.post(...)`), so the resilience item reads "not
 determinable" here. Two false positives were found and fixed during the check (`verify_token` is this app's HMAC
 confirmation check, not authentication; the detector read its own pattern text).
+
+## Slice 2 as built
+
+Backend: `tradeoffs.py` (nine notes, each triggered only by a detected choice, each with options, what they favour and cost, and a
+plain reading), `diagram.py` (nodes by tier; every edge labelled inferred), `api/system_design.py` (`POST /api/system-design/analyse`,
+read-only, reuses the standards source picker and folder validation). Frontend: `/system-design` page, a lazy React Flow canvas
+(no new dependency) with a text list as the accessible alternative, owner constraints with refusal of bad numbers before any request,
+status shown as an icon and a word, and a "System design" navigation entry. Diagram editing and exports are not built (slice 3 and later).
