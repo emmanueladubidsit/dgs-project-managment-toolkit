@@ -19,6 +19,15 @@ Last updated: **8 December 2026**. Update this file at the end of every working 
 
 ## Session log
 
+### 9 December 2026 — ADR 0023 slice 1 (system design model and checklist)
+
+- **Accepted; slice 1 built:** the owner answered yes to all four questions. New `backend/app/services/system_design/` (rules, detection, checklist, availability arithmetic, `analyse`), `docs/SYSTEM_DESIGN_RULES.md` (generated), `backend/tests/test_system_design.py` (25 tests on synthetic repositories). Run on this repository as a check: it found a single Postgres container, in-memory state, unversioned endpoints and no metrics, but missed outbound calls through a client object. Two false positives found and fixed. No endpoint, page or migration yet (slices 2 and 3).
+- **Not done:** ClamAV install was refused by the permission classifier, so the external-fetch scan gate is not usable yet; nothing external was cloned. Nothing verified in a browser.
+
+### 9 December 2026 — ADR 0023 proposed (system design analysis)
+
+- **Proposed, nothing built:** the owner asked for design analysis from a repository or local app, drawing on a video and seven public resources. Only web page text was read (the video could not be watched; nothing was cloned). `docs/DECISIONS/0023-system-design-analysis.md` (Status: Proposed) records a critique of what to add and what to leave out, a rule-based architecture model with Stated/Inferred/Unknown labels, a checklist from the video chapters, findings with verdicts and waivers, three slices, and a security gate (isolated fetch, malware scan before opening, never execute). No malware scanner is installed; installing ClamAV awaits owner approval. Four questions are open.
+
 ### 9 December 2026 — ADR 0022 slice 3, frontend (review evidence panel and downloads)
 
 - **Built (front end only; backend, migration and dependencies unchanged):** `frontend/src/components/ai-register-evidence.tsx` (the Repository review evidence panel and a shared download control), types, hooks and filename helpers in `lib/ai-governance-register.ts`, the panel and a Download assessment section on `ai-register-use.tsx`, and a Download register summary section on `ai-register.tsx`. Downloads reuse the existing `saveBlob` helper from `lib/design-word.ts`.
